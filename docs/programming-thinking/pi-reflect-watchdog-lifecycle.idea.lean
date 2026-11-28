@@ -1628,8 +1628,25 @@ theorem process_is_correct :
 #print axioms aborted_outcome_precedence
 #print axioms aborted_staged_valid_result_is_cancelled
 
+-- Each replacement consumes a whole attempt but inherits the operation's remaining evidence.
+def mayReplaceReflection (current failed : Bool) (attempt : Nat) : Bool :=
+  current && failed && decide (attempt < 3)
+
+def remainingReflectionEvidence (spent : Nat) : Nat := 10 - spent
+
+theorem wholeReflectionRetryIsCorrect (attempt : Nat) :
+    mayReplaceReflection false true attempt = false ∧
+    mayReplaceReflection true false attempt = false ∧
+    mayReplaceReflection true true 3 = false ∧
+    mayReplaceReflection true true 2 = true ∧
+    remainingReflectionEvidence 8 = 2 := by
+  simp [mayReplaceReflection, remainingReflectionEvidence]
+
+#print axioms wholeReflectionRetryIsCorrect
+
 end PiReflectWatchdogLifecycle
 
 -- Executable summary exposes the modeled result without external effects.
 def main : IO Unit := do
+  IO.println "whole reflection: up to three children share ten evidence calls; only the winning child may publish"
   IO.println "reflect model: confirmed-main result gate; constrained declaration without parameter prose; invalid results expose no calls; at most three result attempts, provider failures consume none and cancel only at terminal settlement, lookup-only replies continue; completion flag is idempotent; coordinator repair never notifies, child snapshots never change root loops, full/reminder scopes fence delayed completion while retaining busy contributors, unchanged-count finalized completion delivers once; abort cancels the old cycle (inquiry, pending asks, staged results) and holds dispatch until explicit user input or fresh /reflect; branch-accounting foundation requires recorded/legacy/domain-baseline policy; source-qualified markers reset main windows while role-only wakes and child-local resets preserve contributions; inherited fork history excluded and missing baselines rejected; official inquiry clocks; no counting pause or automatic latches; only fresh main/child completion decides; held/repair/outstanding controls cannot dispatch; durable result+marker gates new continuation; coalesced manual waiting slot; finalization preserves counters (automatic acceptance/cooldown consumption resets reminder budgets); lifecycle loop/shutdown laws and cooldown/replay examples; no runtime refinement or eventual-progress proof"
