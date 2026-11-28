@@ -16,6 +16,7 @@ import {
 	isPrivateReflectionRequest,
 	modelConfig,
 	privateReflectionPlan,
+	privateResultPath,
 	requestText,
 	startFakeProvider,
 } from "../../scripts/e2e/fake-provider.mjs";
@@ -954,8 +955,8 @@ test("packed private correction: exact requests and warnings, then a second refl
 	assertNoPrivateResidue(fixture, await sessionText(fixture.sessionDir));
 });
 
-// Replaces packed: three schema-invalid results / invalid retries shown.
-test("packed private three invalid results: exactly three requests, two warnings, no hook or main traffic", {
+// Every child gets three terminal answers; only the last failure is reported.
+test("packed private exhaustion: nine answers in three children, one final warning, no main traffic", {
 	timeout: 90_000,
 }, async (t) => {
 	const plan = privateReflectionPlan({ ...VALID, reason: "   " }, () =>
@@ -976,15 +977,17 @@ test("packed private three invalid results: exactly three requests, two warnings
 		"failure notice",
 	);
 	await sleep(1_000);
-	assertPrivateRequests(fixture, plan, 3);
+	assertPrivateRequests(fixture, plan, 9);
 	const notices = fixture
 		.notices()
 		.filter((notice) => /^Reflection (attempt|failed)/.test(notice));
+	assert.equal(notices.length, 7);
+	const failure = notices.at(-1);
 	assert.match(
-		notices[2] ?? "",
+		failure ?? "",
 		/^Reflection failed: the private reflection exhausted its result corrections\.\nLast error: reflection field reason must be a non-empty string\nPrivate session JSONL retained: (.+)$/,
 	);
-	const retained = notices[2].match(/retained: (.+)$/)[1];
+	const retained = failure.match(/retained: (.+)$/)[1];
 	assert.ok(path.isAbsolute(retained), "notice shows the full absolute path");
 	// The displayed locator opens the exact failed child's retained JSONL
 	// after operation cleanup: it lives under forks/, persists the inquiry
@@ -1234,6 +1237,77 @@ test("packed private child-triggered reflection: a peer Pi turn crosses the all-
 			},
 		},
 	]);
+});
+
+test("packed replacement inherits only two remaining helpers and publishes once", {
+	timeout: 120_000,
+}, async (t) => {
+	const reads = (count, offset) =>
+		Array.from({ length: count }, (_, index) => ({
+			name: "read",
+			args: { path: "evidence.txt", offset: offset + index + 1, limit: 1 },
+		}));
+	const invalid = { ...VALID, reason: "" };
+	const files = new Set();
+	const plan = privateReflectionPlan(
+		(request) => {
+			files.add(privateResultPath(request));
+			return files.size === 1
+				? [
+						{ steps: [reads(8, 0), [{ name: "wrong_tool", args: {} }]] },
+						invalid,
+						invalid,
+					]
+				: [{ steps: [reads(2, 8), reads(1, 10)] }, VALID];
+		},
+		() => ordinary(),
+	);
+	const fixture = await startPrivateFixture(
+		t,
+		"pi-reflect-private-retry-budget-",
+		plan,
+	);
+	const { rpc, tracePath } = fixture;
+	await writeFile(
+		path.join(fixture.workspace, "evidence.txt"),
+		Array.from({ length: 15 }, (_, i) => `evidence-line-${i + 1}`).join("\n"),
+	);
+	await prompt(rpc, "first ordinary turn");
+	await settledAfter(rpc, 1);
+	await prompt(rpc, "/reflect retry evidence");
+	await until(
+		async () => (await completedHooks(tracePath)).length === 1,
+		60_000,
+		"recovery hook",
+	);
+	await settledAfter(rpc, 2);
+	assertPrivateRequests(fixture, plan, 7);
+	assert.equal(files.size, 2);
+	const requests = fixture.privateRequests();
+	const lines = new Set(
+		requests
+			.flatMap((request) => toolResults(request))
+			.flatMap((message) => text(message).match(/evidence-line-\d+/g) ?? []),
+	);
+	assert.deepEqual(
+		[...lines].sort(),
+		Array.from({ length: 10 }, (_, i) => `evidence-line-${i + 1}`).sort(),
+	);
+	assert.doesNotMatch(
+		requestText(requests[4]),
+		/previous reflection response was invalid|evidence-line-1\b/,
+	);
+	assert.match(requestText(requests[6]), /budget \(2\) is exhausted/);
+	assert.deepEqual(
+		fixture.notices().filter((notice) => /^Reflection failed/.test(notice)),
+		[],
+	);
+	assert.equal(
+		fixture.mainRequests().length,
+		2,
+		"one ordinary wake after recovery",
+	);
+	assert.equal((await completedHooks(tracePath)).length, 1);
 });
 
 // K (response contract): ten executed helpers shared across corrections, the

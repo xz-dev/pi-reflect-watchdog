@@ -265,7 +265,9 @@ class FakePrivateInquiry {
 		};
 	}
 
-	private execute(options: any): Promise<any> {
+	private async execute(options: any): Promise<any> {
+		if (typeof options.runtime === "function") await options.runtime(1);
+		if (!options.isCurrent()) return { kind: "cancelled" };
 		const record = { options, resolve: (_r: any) => {} };
 		this.calls.push(record);
 		// The child keeps draining after abort until the test settles it —

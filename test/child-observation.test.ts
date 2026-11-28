@@ -320,7 +320,10 @@ class FakePrivateInquiry {
 	};
 
 	private async execute(options: any): Promise<any> {
-		this.lastForkRuntime = options.runtime;
+		this.lastForkRuntime =
+			typeof options.runtime === "function"
+				? await options.runtime(1)
+				: options.runtime;
 		const record = { options, resolve: (_r: any) => {} };
 		this.calls.push(record);
 		return new Promise<any>((resolve) => {
@@ -441,6 +444,44 @@ test("setup pending is not working; child events flip official working", async (
 	child.emit({ type: "agent_settled" });
 	await flushAsync();
 	assert.equal(domain.busyNow, false);
+});
+
+test("late events from an earlier whole attempt do not affect the replacement", async () => {
+	const fake = new FakePrivateInquiry();
+	const { pi, ctx, domain } = install(fake);
+	await startSession(pi, ctx);
+	await triggerReflection(pi, ctx, domain);
+	await pi.emit("agent_settled", {}, ctx);
+	const first = new FakeChild();
+	fake.childFactory = () => first.session();
+	const observed = await fake.lastForkRuntime.fork({});
+	const [late] = first.listeners;
+	assert.ok(late);
+	first.emit({ type: "agent_start" });
+	assert.equal(domain.busyNow, true);
+	await observed.dispose();
+	const second = new FakeChild();
+	fake.childFactory = () => second.session();
+	const replacement = await fake.calls[0].options.runtime(2);
+	const winner = await replacement.fork({});
+	assert.equal(domain.busyNow, false);
+	late({ type: "agent_start" });
+	assert.equal(
+		domain.busyNow,
+		false,
+		"old attempt cannot become working again",
+	);
+	second.emit({ type: "agent_start" });
+	late({ type: "agent_settled" });
+	await observed.dispose();
+	assert.equal(
+		domain.busyNow,
+		true,
+		"old cleanup cannot clear the winner's activity",
+	);
+	await winner.dispose();
+	fake.settle({ kind: "cancelled" });
+	await pi.emit("session_shutdown", {}, ctx);
 });
 
 test("revoked child still working charges until the official drain ends", async () => {
@@ -924,7 +965,7 @@ test("private progress shows content-free streaming activity", async () => {
 		),
 	);
 	assert.doesNotMatch(
-		JSON.stringify(fake.calls[0].options.runtime),
+		JSON.stringify(fake.lastForkRuntime),
 		/SECRET-STREAM-9z/,
 		"retained runtime/progress state holds no delta text",
 	);

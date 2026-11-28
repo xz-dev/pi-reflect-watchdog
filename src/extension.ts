@@ -146,7 +146,7 @@ interface ActiveReflection extends PendingReflection {
 	readonly abort: AbortController;
 	readonly anchorId: string;
 	readonly model: string;
-	readonly correlation: InquiryAttemptHandle["correlation"];
+	correlation: InquiryAttemptHandle["correlation"];
 	/** Revocation retires authority immediately; the slot stays occupied
 	 * until the exact run settles so no overlap/relaunch can interleave. */
 	revoked: boolean;
@@ -1312,10 +1312,13 @@ async function forkObservedChild(
 	runtime: Runtime,
 	inner: PrivateRuntime,
 	active: ActiveReflection,
+	correlation: ActiveReflection["correlation"],
 	input: Parameters<PrivateRuntime["fork"]>[0],
 ): Promise<PrivateChildSession> {
+	const ownsAttempt = () =>
+		runtime.activeReflection === active && active.correlation === correlation;
 	const child = await inner.fork(input);
-	if (runtime.activeReflection !== active) {
+	if (!ownsAttempt() || !reflectionIsCurrent(runtime, active)) {
 		// The operation was revoked and its slot already handed over while the
 		// fork awaited: dispose the orphan and fail instead of leaking a child
 		// or letting its events reach a successor's working flag.
@@ -1329,7 +1332,7 @@ async function forkObservedChild(
 	// child mutates `messages` asynchronously.
 	let promptStart = child.messages.length;
 	const off = child.subscribe((event) => {
-		if (!subscribed || runtime.activeReflection !== active) return;
+		if (!subscribed || !ownsAttempt()) return;
 		observeChildEvent(active, event);
 		observeReflectionProgress(runtime, active, event);
 		if (runtime.ctx !== null) observe(runtime, runtime.ctx);
@@ -1340,10 +1343,13 @@ async function forkObservedChild(
 		try {
 			off();
 		} catch {}
-		active.progress?.activeHelpers.clear();
-		if (runtime.activeReflection === active && active.childWorking) {
-			active.childWorking = false;
-			if (runtime.ctx !== null) observe(runtime, runtime.ctx);
+		if (ownsAttempt()) {
+			active.progress?.activeHelpers.clear();
+			active.compactionRetryActive = false;
+			if (active.childWorking) {
+				active.childWorking = false;
+				if (runtime.ctx !== null) observe(runtime, runtime.ctx);
+			}
 		}
 	};
 	active.unsubscribeChild = cleanup;
@@ -1351,6 +1357,7 @@ async function forkObservedChild(
 		prompt: async (text) => {
 			// A new prompt invalidates any earlier captured source; only an
 			// assistant appended at/after this point may supply one.
+			if (!subscribed || !ownsAttempt()) return;
 			promptStart = child.messages.length;
 			active.privateSource = undefined;
 			const attempt = (active.progress?.attempt ?? 0) + 1;
@@ -1370,7 +1377,7 @@ async function forkObservedChild(
 			// at/after the LAST forwarded prompt counts as the accepted reply —
 			// inherited context and earlier rejected replies never qualify.
 			const ownAssistant = lastAssistantAtOrAfter(child.messages, promptStart);
-			if (ownAssistant !== null)
+			if (subscribed && ownsAttempt() && ownAssistant !== null)
 				active.privateSource =
 					privateSourceMetadata({
 						sessionId: child.sessionId,
@@ -1381,8 +1388,8 @@ async function forkObservedChild(
 						timestamp: ownAssistant.timestamp,
 						stopReason: ownAssistant.stopReason,
 						usage: ownAssistant.usage,
-						inquiryId: active.correlation.inquiryId,
-						attempt: active.correlation.attempt,
+						inquiryId: correlation.inquiryId,
+						attempt: correlation.attempt,
 					}) ?? undefined;
 			cleanup();
 			await child.dispose();
@@ -1597,18 +1604,29 @@ async function runPrivateReflection(
 		thresholds: active.thresholds,
 		userSupplement: active.userSupplement,
 	});
+	let publishing = false;
 	try {
-		const sharedRuntime = await acquirePrivateRuntime(runtime);
-		// Per-operation façade: the shared core still owns prompt/abort/file
-		// mechanics; the fork return is wrapped so this exact child's official
-		// working events feed the domain busy flag. The façade's dispose is a
-		// no-op for the extension-lifetime runtime — ownership stays here.
-		const observedRuntime: PrivateRuntime = {
-			fork: (input) => forkObservedChild(runtime, sharedRuntime, active, input),
-			dispose: () => sharedRuntime.dispose(),
-		};
 		const result = await runtime.privateInquiry.run({
-			runtime: observedRuntime,
+			wholeAttemptLimit: 3,
+			async runtime(attempt) {
+				active.unsubscribeChild?.();
+				active.unsubscribeChild = undefined;
+				const correlation = { ...active.correlation, attempt };
+				active.correlation = correlation;
+				active.privateSource = undefined;
+				if (active.progress !== undefined) {
+					delete active.progress.attempt;
+					delete active.progress.streamKind;
+					delete active.progress.streamCount;
+				}
+				updateReflectionProgress(runtime, active, "preparing");
+				const shared = await acquirePrivateRuntime(runtime);
+				return {
+					fork: (input) =>
+						forkObservedChild(runtime, shared, active, correlation, input),
+					dispose: () => {},
+				};
+			},
 			fork: {
 				parent,
 				parentProviderRegistry,
@@ -1662,8 +1680,11 @@ async function runPrivateReflection(
 			result.kind === "decision" &&
 			isCurrent() &&
 			active.privateSource !== undefined &&
-			active.privateSource.sessionId === result.sessionId
+			active.privateSource.sessionId === result.sessionId &&
+			active.privateSource.inquiryId === active.correlation.inquiryId &&
+			active.privateSource.attempt === active.correlation.attempt
 		) {
+			publishing = true;
 			updateReflectionProgress(runtime, active, "publishing");
 			const outcome = {
 				...reflectionResult(active, result.decision),
@@ -1706,13 +1727,21 @@ async function runPrivateReflection(
 		// the failure honestly with a fixed summary, its own ordinary
 		// Error.message or thrown string when that is nonblank, and invent or
 		// substitute no locator.
-		if (isCurrent() && runtime.ctx !== null)
-			notifyReflectionFailure(
-				runtime.ctx,
-				"the private reflection failed during setup",
-				undefined,
-				error,
-			);
+		if (isCurrent() && runtime.ctx !== null) {
+			if (publishing) {
+				runtime.ctx.ui.notify(
+					"Reflection could not finish publishing; it will not be retried.",
+					"warning",
+				);
+			} else {
+				notifyReflectionFailure(
+					runtime.ctx,
+					"the private reflection failed during setup",
+					undefined,
+					error,
+				);
+			}
+		}
 	} finally {
 		// Every outcome — success, failure, cancellation, late stale result
 		// or a throwing executor — releases the slot exactly once. Only the

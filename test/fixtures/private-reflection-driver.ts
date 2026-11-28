@@ -5,7 +5,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import {
 	type PrivateChildSession,
 	type PrivateForkInput,
-	type PrivateInquiryOptions,
+	type PrivateInquiryInput,
 	type PrivateInquiryResult,
 	type PrivateRuntime,
 	runPrivateInquiry,
@@ -17,7 +17,7 @@ import type { ReflectionDecision } from "../../src/reflection-protocol.js";
 interface DriverInquiryServices {
 	createRuntime(): Promise<PrivateRuntime>;
 	run(
-		options: PrivateInquiryOptions<ReflectionDecision>,
+		options: PrivateInquiryInput<ReflectionDecision>,
 	): Promise<PrivateInquiryResult<ReflectionDecision>>;
 }
 
@@ -74,7 +74,7 @@ export interface ReflectionDriverChild extends PrivateChildSession {
 }
 
 export interface TrackedReflectionOperation {
-	readonly options: PrivateInquiryOptions<ReflectionDecision>;
+	readonly options: PrivateInquiryInput<ReflectionDecision>;
 	readonly result: Promise<PrivateInquiryResult<ReflectionDecision>>;
 	readonly settled: boolean;
 }
@@ -94,8 +94,12 @@ export function createReflectionDriver(
 		 * file to exercise retained-evidence availability; undefined leaves
 		 * the child reporting no session file (no-session evidence). */
 		readonly sessionFile?: string;
+		/** Controller tests that isolate same-child behavior run one whole attempt. */
+		readonly exerciseWholeRetries?: boolean;
+		readonly failSetupTimes?: number;
 	} = {},
 ) {
+	let setupAttempts = 0;
 	const queue: ReflectionDriverReply[] = [];
 	const children: ReflectionDriverChild[] = [];
 	const operations: TrackedReflectionOperation[] = [];
@@ -262,12 +266,20 @@ export function createReflectionDriver(
 	};
 
 	const service: DriverInquiryServices = {
-		createRuntime: () => Promise.resolve(runtime),
-		run: (options) => {
+		createRuntime: async () => {
+			if (++setupAttempts <= (options.failSetupTimes ?? 0))
+				throw new Error("fixture runtime setup failed");
+			return runtime;
+		},
+		run: (input) => {
 			const tracked = {
-				options,
+				options: input,
 				settled: false,
-				result: runPrivateInquiry(options),
+				result: runPrivateInquiry(
+					options.exerciseWholeRetries
+						? input
+						: { ...input, wholeAttemptLimit: 1 },
+				),
 			} as TrackedReflectionOperation & { settled: boolean };
 			void tracked.result.then(
 				() => {

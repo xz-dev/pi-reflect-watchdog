@@ -608,7 +608,11 @@ class ControllerOutcomeStub {
 		},
 	};
 
-	private execute(options: any): Promise<any> {
+	private async execute(options: any): Promise<any> {
+		const ready =
+			typeof options.runtime === "function"
+				? await options.runtime(1)
+				: options.runtime;
 		const decision = this.scripts.shift();
 		const record: (typeof this.calls)[number] = {
 			options,
@@ -624,7 +628,7 @@ class ControllerOutcomeStub {
 				}
 				void (async () => {
 					try {
-						const child = await options.runtime.fork({});
+						const child = await ready.fork({});
 						await child.prompt("settle");
 						await child.dispose();
 					} catch {
@@ -1079,6 +1083,92 @@ test("an invalid private result is corrected inside the bounded attempt chain", 
 				customType === "pi-reflect-watchdog:reflection-completed",
 		).length,
 		1,
+	);
+	await pi.emit("session_shutdown", {}, ctx);
+});
+
+test("one reflection publishes only the third attempt after setup and provider failures", async () => {
+	const driver = createReflectionDriver({
+		exerciseWholeRetries: true,
+		failSetupTimes: 1,
+	});
+	const { pi, ctx } = install({
+		privateInquiry: { service: driver.service } as any,
+	});
+	const hooks = captureReflectionHooks(pi);
+	await pi.emit("session_start", {}, ctx);
+	seedAnchor(ctx);
+	driver.respond({ stopReason: "error", errorMessage: "provider failed" });
+	driver.respond({ write: JSON.stringify(validNoIssue) });
+	await pi.commands[0]?.handler("", ctx);
+	const operation = await awaitReflectionOperation(driver);
+	assert.equal(operation.options.wholeAttemptLimit, 3);
+	assert.equal((await settleReflectionOperation(driver))?.kind, "decision");
+	assert.deepEqual(
+		driver.children.map((child) => child.prompts.length),
+		[1, 1],
+	);
+	assert.ok(driver.children.every((child) => child.disposed));
+	assert.equal(driver.operations.length, 1);
+	assert.deepEqual(
+		driver.forkInputs.map((input) => input.anchorId),
+		Array(2).fill(operation.options.fork.anchorId),
+	);
+	assert.notEqual(
+		driver.forkInputs[0]?.resultFile,
+		driver.forkInputs[1]?.resultFile,
+	);
+	assert.equal(hooks.length, 1);
+	assert.equal(continuationMessages(pi).length, 1);
+	const completed = pi.entries.filter(
+		({ customType }) =>
+			customType === "pi-reflect-watchdog:reflection-completed",
+	);
+	assert.equal(completed.length, 1);
+	assert.match(JSON.stringify(completed[0]), /"attempt":3/);
+	assert.equal(
+		ctx.notifications.filter((notice) =>
+			notice.startsWith("Reflection failed:"),
+		).length,
+		0,
+	);
+	await pi.emit("session_shutdown", {}, ctx);
+});
+
+test("three failed whole attempts publish only the final diagnostic", async () => {
+	const driver = createReflectionDriver({ exerciseWholeRetries: true });
+	const { pi, ctx } = install({
+		privateInquiry: { service: driver.service } as any,
+	});
+	const hooks = captureReflectionHooks(pi);
+	await pi.emit("session_start", {}, ctx);
+	seedAnchor(ctx);
+	for (const error of [
+		"first provider error",
+		"second provider error",
+		"final provider error",
+	])
+		driver.respond({ stopReason: "error", errorMessage: error });
+	await pi.commands[0]?.handler("", ctx);
+	await awaitReflectionOperation(driver);
+	assert.equal(
+		(await settleReflectionOperation(driver))?.kind,
+		"execution-error",
+	);
+	assert.deepEqual(
+		driver.children.map((child) => child.prompts.length),
+		[1, 1, 1],
+	);
+	assert.equal(hooks.length, 0);
+	assert.equal(continuationMessages(pi).length, 0);
+	const warnings = ctx.notifications.filter((notice) =>
+		notice.startsWith("Reflection failed:"),
+	);
+	assert.equal(warnings.length, 1);
+	assert.match(warnings[0] ?? "", /final provider error/);
+	assert.doesNotMatch(
+		warnings[0] ?? "",
+		/first provider error|second provider error/,
 	);
 	await pi.emit("session_shutdown", {}, ctx);
 });
