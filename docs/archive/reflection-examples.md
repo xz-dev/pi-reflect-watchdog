@@ -60,4 +60,4 @@ These are self-contained, synthetic regression dialogues derived from the approv
 
 ## Validation status
 
-**Real-model comparison: not run.** Model/data/cost approval is separate from implementation. These fixtures specify what to inspect; they are not observed model outputs or a semantic-quality result. Local automated tests cover prompt delivery, locator handling, XML and lifecycle compatibility, not interpretation fidelity or prevention of timeouts.
+**Archived without running the real-model comparison.** No evaluation is planned. These fixtures are design examples, not observed model outputs or a semantic-quality result. Local automated tests cover prompt delivery, locator handling, XML and lifecycle compatibility, not interpretation fidelity or prevention of timeouts.

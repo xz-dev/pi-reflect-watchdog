@@ -51,7 +51,7 @@ Normal conversation context remains the primary input. When a session file and c
 
 Tools may clarify the conversation, actual work, or a possible direction. Guidance favors quick, targeted lookups: stop when the relevant uncertainty is resolved, or state what remains uncertain and finish if it cannot be resolved promptly. Avoid extended investigations, long-running checks, and background waits. This is prompt-level guidance, **not a hard wall-clock timeout**; the existing ten-call budget cannot bound a single slow tool.
 
-`reflectionPrompt` replaces the default perspective. Historical-report framing, recovery hints, quick-clarification guidance, tool budget, and result file contract remain plugin-owned. Prompt and lifecycle tests do not prove correct interpretation or complete history recovery. See the [multi-turn comparison cases](docs/reflection-examples.md) for the separate, not-yet-run real-model evaluation.
+`reflectionPrompt` replaces the default perspective. Historical-report framing, recovery hints, quick-clarification guidance, tool budget, and result file contract remain plugin-owned. Prompt and lifecycle tests do not prove correct interpretation or complete history recovery. The [archived comparison cases](docs/archive/reflection-examples.md) are design examples, not real-model evaluation results.
 
 ## Configuration
 
