@@ -7,10 +7,10 @@ Make the existing reflection watchdog available in OMP without changing what cou
 ## Requirements
 
 ### Requirement: One package selects one host
-The same distributable SHALL load exactly one watchdog on Pi or OMP without installing or starting the other CLI, requiring public subagent tooling, or upgrading either host. OMP support SHALL initially cover version 19.2.1 with the stock local file-backed session store. Pi's existing version floor, configuration locations, command names and stored entries SHALL remain compatible.
+The same distributable SHALL load exactly one watchdog on Pi or OMP without installing or starting the other CLI, requiring public subagent tooling, or upgrading either host. OMP support SHALL cover versions 19.2.1 and 19.3.0 with the stock local file-backed session store. Pi's existing version floor, configuration locations, command names and stored entries SHALL remain compatible.
 
 #### Scenario: Installed package loads under OMP
-- **WHEN** stock OMP 19.2.1 discovers the installed package in a clean profile without a Pi CLI
+- **WHEN** a supported stock OMP version discovers the installed package in a clean profile without a Pi CLI
 - **THEN** it registers `/reflect` and `/cancel-reflect` once without an upstream Pi TUI import error or a second watchdog attachment
 
 #### Scenario: Existing Pi install resumes a session

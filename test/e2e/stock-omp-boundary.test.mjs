@@ -27,8 +27,11 @@ import {
 
 import { TmuxPi } from "../../scripts/e2e/tmux.mjs";
 
-const OMP_VERSION = "19.2.1";
-// Point at dist/cli.js from a local npm install of @oh-my-pi/pi-coding-agent@19.2.1.
+const manifest = JSON.parse(
+	await readFile(path.join(ROOT, "package.json"), "utf8"),
+);
+const OMP_VERSION = manifest.devDependencies["@oh-my-pi/pi-coding-agent"];
+// Point at dist/cli.js from a local install matching the pinned dev dependency.
 const ompCli = process.env.PI_WATCHDOG_E2E_OMP_CLI;
 const requiresOmp = ompCli
 	? false
@@ -1327,7 +1330,7 @@ test("OMP uses the named profile and trusted .omp settings, not .pi", {
 	);
 });
 
-test("stock OMP 19.2.1 completes a turn using only the local fixture", {
+test(`stock OMP ${OMP_VERSION} completes a turn using only the local fixture`, {
 	skip: requiresOmp,
 }, async (t) => {
 	const { run, provider } = await setup(t, () => ({

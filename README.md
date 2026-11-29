@@ -106,7 +106,7 @@ pi install git:github.com/xz-dev/pi-reflect-watchdog@master
 
 Requires Pi>=1.3.0. Pi loads `./src/extension.ts` directly. Installation must run the pinned `pi-extension-utils` postinstall, which prepares the private runtime: npm allows it through the exact-commit `allowScripts` entry (with the tracked `.npmrc`: `allow-git=root`, `legacy-peer-deps`), and Bun (used by the xz-dev standalone Pi) through `trustedDependencies`. `scripts/pi-install-smoke.sh [git-source] [ref]` installs a ref with the real Pi binary in an isolated agent directory and checks that it loads.
 
-### OMP 19.2.1 (local file-backed sessions)
+### OMP 19.2.1 and 19.3.0 (local file-backed sessions)
 
 The OMP entry (`src/omp-extension.ts`) forks a detached local session at the admitted branch entry and creates a private **in-process OMP SDK session**. It is not a public task worker or advisor. There is no headless fallback or automatic migration of sessions or settings between hosts. Other OMP versions and storage backends are not covered.
 

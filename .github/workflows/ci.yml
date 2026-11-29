@@ -20,8 +20,8 @@ jobs:
     # stock-Pi Git installs, cross-process transport).
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: 24
           cache: npm
@@ -54,7 +54,7 @@ jobs:
           # The xz-dev standalone Pi installs Git packages with its embedded Bun, which
           # ignores npm allowScripts and blocks untrusted dependency scripts. Verify the
           # release checksum, then install this commit with the real binary.
-          release=xz-v1.3.0-xz.339.1.g12ba93b4
+          release=xz-v1.7.0-xz.439.1.g1b5e9779
           dir="$RUNNER_TEMP/pi-release"
           mkdir -p "$dir" && cd "$dir"
           gh release download "$release" -R xz-dev/pi -p pi-linux-x64-gnu-baseline.zip -p SHA256SUMS

@@ -8,7 +8,6 @@ import {
 	createAssistantMessageEventStream,
 	normalizeContext,
 	type StreamFunction,
-	Type,
 } from "@earendil-works/pi-ai";
 import { stream as streamAnthropic } from "@earendil-works/pi-ai/api/anthropic-messages";
 import { stream as streamGoogle } from "@earendil-works/pi-ai/api/google-generative-ai";
@@ -3863,7 +3862,11 @@ for (const [label, provider, modelId, api, adapter] of [
 							{
 								name: "read",
 								description: "Read fixture notes",
-								parameters: Type.Object({ path: Type.String() }),
+								parameters: {
+									type: "object",
+									properties: { path: { type: "string" } },
+									required: ["path"],
+								},
 							},
 						],
 					}),
