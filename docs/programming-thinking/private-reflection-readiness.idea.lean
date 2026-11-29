@@ -125,6 +125,26 @@ def performEffect (state : OperationState) (operation : Nat) (effect : Effect) :
             feedbackRequests := state.history.feedbackRequests + 1 } }
   else state
 
+-- Both hosts share result authority; only busy delivery differs to avoid interrupting OMP tools.
+inductive Host where | pi | omp deriving DecidableEq
+inductive Delivery where | steer | followUp | triggerOne deriving DecidableEq
+
+def feedbackDelivery (host : Host) (busy durable : Bool) (s : OperationState) (op : Nat) : Option Delivery :=
+  if durable && decide (mayEffect s op) then
+    some (if !busy then .triggerOne else if host == .omp then .followUp else .steer)
+  else none
+
+theorem host_delivery_contract (s : OperationState) (op : Nat) (live : mayEffect s op) :
+    feedbackDelivery .omp true true s op = some .followUp ∧
+    feedbackDelivery .pi true true s op = some .steer ∧
+    (∀ h, feedbackDelivery h false true s op = some .triggerOne) ∧
+    (∀ h b, feedbackDelivery h b false s op = none) ∧
+    (∀ h b, feedbackDelivery h b true (performEffect s op .publication) op = none) := by
+  have spent : ¬ mayEffect (performEffect s op .publication) op := by
+    simp [performEffect, live]
+    simp [mayEffect]
+  simp [feedbackDelivery, live, spent]
+
 -- Only these events are permitted. An ordinary event evaluates and consumes admission immediately; there is no drop-triggered replacement.
 inductive Event where
   | ordinaryTurn
@@ -316,6 +336,7 @@ theorem process_is_correct (gates : Gates) (threshold : Nat) (state : OperationS
     cooperative_cancellation_reaches_drained threshold state reason schedule⟩
 
 #print axioms process_is_correct
+#print axioms host_delivery_contract
 
 -- Concrete initial examples reject the reviewer's duplicate/stale-only relaunch witnesses without excluding valid first admission.
 def seed : OperationState := {}
@@ -333,4 +354,5 @@ end PrivateReflectionReadiness
 def main : IO Unit := do
   IO.println s!"Cutover: {repr (PrivateReflectionReadiness.decideCutover PrivateReflectionReadiness.currentEvidence)}"
   IO.println "Proved: guarded admission; stale-only traces preserve all effect/accounting history; revoked effects are inert; cooperative cancellation acknowledgement reaches drained."
+  IO.println "Durable authorized result: busy Pi steers; busy OMP follows up; idle triggers once. Publication consumes authority."
   IO.println "SDK/transport refinement and remaining integration obligations are not modeled."

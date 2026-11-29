@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
+import { loadWatchdogConfig } from "../src/config-files.js";
 import { loadRuntimeConfig } from "../src/index.js";
 
 test("loads global and trusted project configuration with independent reflectionPrompt precedence", async () => {
@@ -56,4 +57,25 @@ test("malformed and inaccessible configuration stay bounded and nonfatal", async
 	const loaded = await loadRuntimeConfig("/work", true, io, "/agent");
 	assert.equal(loaded.diagnostics.length, 2);
 	assert.ok(loaded.diagnostics.every((item) => item.message.length <= 240));
+});
+
+test("OMP layered settings skip the project layer when trust is denied", async () => {
+	const profile = "/home/fixture/.omp/profiles/team/agent";
+	const workspace = "/workspace";
+	const seen: string[] = [];
+	const io = {
+		async readFile(file: string) {
+			seen.push(file);
+			return JSON.stringify({ rootLoopLimit: 91 });
+		},
+	};
+	const config = await loadWatchdogConfig(
+		workspace,
+		false,
+		profile,
+		".omp",
+		io,
+	);
+	assert.equal(config.config.rootLoopLimit, 91);
+	assert.deepEqual(seen, [join(profile, "pi-reflect-watchdog.json")]);
 });

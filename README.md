@@ -1,6 +1,6 @@
 # pi-reflect-watchdog
 
-Minimal Pi reflection watchdog rebuilt on `pi-continue-watchdog` lifecycle rules.
+Reflection watchdog for Pi and oh-my-pi (OMP). The host selects its entry point from the same package; you do not need the other CLI.
 
 ## Behavior
 
@@ -22,7 +22,7 @@ Minimal Pi reflection watchdog rebuilt on `pi-continue-watchdog` lifecycle rules
 - Historical sessions that used the earlier main-session `ref` inquiry remain readable; their records grant no new authority.
 - Every valid result is stored as a context-excluded entry on the current session branch; the next reflection receives the latest valid report as fallible historical assistant analysis, not the user's words.
 - After the result and completion marker are stored, one best-effort `reflection-completed` semantic hook publishes `REFLECTION_TYPE`, `REASON`, and `NEXT_STEP` to current listeners.
-- Both `NO_ISSUE` and `ROUTE_CORRECTION` deliver the report and exactly one ordinary continuation: native steering after the current tool batch while main is busy, one triggered request while idle, including manual `/reflect`; that continuation counts normally. A completed reflection starts the automatic cooldown.
+- Both `NO_ISSUE` and `ROUTE_CORRECTION` deliver the report and exactly one ordinary continuation: native steering on busy Pi, a follow-up behind earlier queued work on busy OMP (so the running tool batch, including `wait`, is not interrupted), or one triggered request while idle, including manual `/reflect`; that continuation counts normally. A completed reflection starts the automatic cooldown.
 - One logical reflection shares up to 10 `read`/`ls`/`grep`/`find` evidence calls across all answers and replacement children; the runtime executes nothing else. Writing the result does not consume that budget. Native provider retries are separate, so the answer limit is not a provider request cap.
 - Result field names and the reflection `type` value are case-insensitive.
 
@@ -55,7 +55,7 @@ Tools may clarify the conversation, actual work, or a possible direction. Guidan
 
 ## Configuration
 
-Global `getAgentDir()/pi-reflect-watchdog.json` and trusted project `.pi/pi-reflect-watchdog.json` merge field-by-field over built-ins:
+Both hosts load `pi-reflect-watchdog.json` from their active agent directory, then merge a trusted project override field by field. The project file is `.pi/pi-reflect-watchdog.json` on Pi and `.omp/pi-reflect-watchdog.json` on OMP. Named OMP profiles use their own agent directory; OMP does not fall back to `.pi`.
 
 ```json
 {
@@ -75,6 +75,8 @@ Completion hooks use the same neutral channel. `REASON` and `NEXT_STEP` values o
 Dynamic limit controls, history/timeline tools, public pause APIs, and pause/resume commands are intentionally removed. Official Pi activity and supported full/reminder resets govern accounting; native Stop and manual withdrawal remain separate controls.
 
 `cancelShortcut` is a Pi key id string (default `"alt+x"`) or `false` to disable the cancel shortcut entirely; `/cancel-reflect` works regardless. Invalid values fall back to the default with a bounded startup diagnostic. Pi offers no namespaced keybinding ids for extension shortcuts, so the key lives in this plugin's own configuration rather than `keybindings.json`; conflicts with built-ins or other extensions surface through Pi's native startup diagnostics. The status row and notifications always render the effective merged value, so a customized key is what you see.
+
+On OMP, a shortcut conflict leaves the existing binding alone and the row shows `/cancel-reflect` instead. The shortcut withdraws only a pending request. RPC uses plain status text; print mode mounts no terminal widget.
 
 ## TUI
 
@@ -104,13 +106,29 @@ pi install git:github.com/xz-dev/pi-reflect-watchdog@master
 
 Requires Pi>=1.3.0. Pi loads `./src/extension.ts` directly. Installation must run the pinned `pi-extension-utils` postinstall, which prepares the private runtime: npm allows it through the exact-commit `allowScripts` entry (with the tracked `.npmrc`: `allow-git=root`, `legacy-peer-deps`), and Bun (used by the xz-dev standalone Pi) through `trustedDependencies`. `scripts/pi-install-smoke.sh [git-source] [ref]` installs a ref with the real Pi binary in an isolated agent directory and checks that it loads.
 
+### OMP 19.2.1 (local file-backed sessions)
+
+The OMP entry (`src/omp-extension.ts`) forks a detached local session at the admitted branch entry and creates a private **in-process OMP SDK session**. It is not a public task worker or advisor. There is no headless fallback or automatic migration of sessions or settings between hosts. Other OMP versions and storage backends are not covered.
+
+To install a built tarball in the default OMP plugin directory, use an absolute tarball path. Skip install scripts **for this OMP-only installation**, not for Pi:
+
+```sh
+mkdir -p "$HOME/.omp/plugins"
+cd "$HOME/.omp/plugins"
+test -f package.json || printf '%s\n' '{"private":true}' > package.json
+npm install --omit=dev --ignore-scripts /absolute/path/to/pi-reflect-watchdog-0.1.0.tgz
+```
+
+Restart OMP in a local file-backed session, complete an ordinary turn, then try `/reflect check the current direction`. The private `read` tool returns up to 64 KiB of regular-file text; `grep` searches local paths. Neither accepts host resource URLs or requests for another model.
+
 ## Development
 
 ```bash
 npm ci
 npm run check
 npm run test:e2e:fast
-npm run test:e2e
+# Set the CLI path to include the OMP suite (it otherwise skips).
+PI_WATCHDOG_E2E_OMP_CLI="$PWD/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js" npm run test:e2e
 lean docs/programming-thinking/private-reflection-manual-identity.idea.lean
 lean --run docs/programming-thinking/private-reflection-manual-identity.idea.lean
 ```

@@ -171,6 +171,9 @@ interface LeaveWire {
 }
 
 export interface ReflectBranchSource {
+	readonly countableIds?: (
+		branch: readonly SessionEntry[],
+	) => ReadonlySet<string>;
 	readonly getBranch: () => readonly SessionEntry[];
 	readonly getLeafId: () => string | null;
 	/** Only current main may adopt history or contribute root loops. */
@@ -1529,7 +1532,9 @@ export function createReflectDomainCoordinator(
 	): BranchAccounting | undefined => {
 		if (recordingBoundary) return undefined;
 		const source = attachment.source;
-		const view = deriveBranchAccounting(source.getBranch(), {
+		const branch = source.getBranch();
+		const view = deriveBranchAccounting(branch, {
+			countableIds: source.countableIds?.(branch),
 			cooldownLoops: 0,
 			boundaryPolicy:
 				rootProcess && source.isMain() ? source.boundaryPolicy : "baselines",

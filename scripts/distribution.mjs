@@ -20,6 +20,7 @@ const SOURCE_FILES = [
 	"activity-types.ts",
 	"branch-accounting.ts",
 	"collection-state.ts",
+	"config-files.ts",
 	"config-loader.ts",
 	"config.ts",
 	"duration.ts",
@@ -27,9 +28,14 @@ const SOURCE_FILES = [
 	"fatal-exit.ts",
 	"hub.ts",
 	"index.ts",
+	"omp-extension.ts",
+	"omp-completion.ts",
+	"omp-private-runtime.ts",
 	"process-domain.ts",
 	"prompts.ts",
 	"reflection-protocol.ts",
+	"watchdog.ts",
+	"widget-state.ts",
 	"widget.ts",
 ];
 

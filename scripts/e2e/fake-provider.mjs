@@ -82,11 +82,6 @@ export async function startFakeProvider({
 			} catch {}
 			requests.push({ startedAt, body: parsed, finishedAt: undefined });
 			const record = requests.at(-1);
-			response.writeHead(200, {
-				"content-type": "text/event-stream",
-				"cache-control": "no-cache",
-				connection: "keep-alive",
-			});
 			const id = `fixture-${requests.length}`;
 			const plan =
 				responsePlan?.({
@@ -98,7 +93,26 @@ export async function startFakeProvider({
 					slowMs,
 					holdAfterThresholdMs,
 				});
-			streamResponse(response, id, record, plan);
+			if (plan.httpError) {
+				response.writeHead(plan.httpError.status, {
+					"content-type": "application/json",
+				});
+				response.end(
+					JSON.stringify({ error: { message: plan.httpError.message } }),
+				);
+				record.finishedAt = performance.now();
+				return;
+			}
+			response.writeHead(200, {
+				"content-type": "text/event-stream",
+				"cache-control": "no-cache",
+				connection: "keep-alive",
+			});
+			const send = () => {
+				if (!response.destroyed) streamResponse(response, id, record, plan);
+			};
+			if (plan.release) void plan.release.then(send);
+			else send();
 		});
 	});
 	server.on("connection", (socket) => {
@@ -177,7 +191,7 @@ export function reflectionResponse(args, request) {
 	};
 }
 
-function toolCallResponse(calls, prefix) {
+export function toolCallResponse(calls, prefix) {
 	return {
 		delay: 20,
 		chunks: [

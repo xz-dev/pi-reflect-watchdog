@@ -80,6 +80,18 @@ export class TmuxPi {
 		tmux(["send-keys", "-t", this.name, key]);
 	}
 
+	resize(width, height) {
+		tmux([
+			"resize-window",
+			"-t",
+			this.name,
+			"-x",
+			String(width),
+			"-y",
+			String(height),
+		]);
+	}
+
 	capture(history = false) {
 		return tmux([
 			"capture-pane",

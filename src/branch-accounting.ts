@@ -14,6 +14,7 @@ export interface AccountingBoundary {
 }
 
 export interface BranchAccountingOptions {
+	readonly countableIds?: ReadonlySet<string>;
 	readonly cooldownLoops: number;
 	/** Main: recorded markers only. Legacy: role/completion fallback until a marker.
 	 * Child: supplied domain baselines only, ignoring all local/copied resets. */
@@ -103,6 +104,7 @@ function completedWatchdogReflection(entry: SessionEntry): string | undefined {
 export function reflectCooldownState(
 	entries: readonly SessionEntry[],
 	cooldownLoops: number,
+	countableIds?: ReadonlySet<string>,
 ): {
 	readonly skipAutomatic: boolean;
 	readonly remainingLoops: number;
@@ -132,7 +134,8 @@ export function reflectCooldownState(
 			}
 			continue;
 		}
-		if (!ordinaryAssistant(entry)) continue;
+		if (!ordinaryAssistant(entry) || countableIds?.has(entry.id) === false)
+			continue;
 		loopsSinceReflect += 1;
 	}
 	return { skipAutomatic: false, remainingLoops: 0 };
@@ -198,7 +201,11 @@ export function deriveBranchAccounting(
 	const reminderIds: string[] = [];
 	if (baselineFound) {
 		for (const [index, entry] of entries.entries()) {
-			if (entry.type !== "message" || !isAgentLoopMessage(entry.message))
+			if (
+				entry.type !== "message" ||
+				!isAgentLoopMessage(entry.message) ||
+				options.countableIds?.has(entry.id) === false
+			)
 				continue;
 			if (index > fullIndex) fullIds.push(entry.id);
 			if (index > reminderIndex) reminderIds.push(entry.id);
@@ -213,6 +220,10 @@ export function deriveBranchAccounting(
 			afterEntryId: entries[reminderIndex]?.id ?? null,
 			entryIds: reminderIds,
 		},
-		cooldown: reflectCooldownState(entries, options.cooldownLoops),
+		cooldown: reflectCooldownState(
+			entries,
+			options.cooldownLoops,
+			options.countableIds,
+		),
 	};
 }
