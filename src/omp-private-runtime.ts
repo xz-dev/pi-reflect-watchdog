@@ -205,7 +205,8 @@ function privateTools(input: ForkInput) {
 	const dispatched = new Set<string>();
 	let terminate = false;
 	let helperCalls = 0;
-	let attemptError: string | undefined;
+	let writeFailure: unknown;
+	let attemptRejection: PrivateChildSession["attemptRejection"];
 	const isResultPath = (target: unknown) =>
 		typeof target === "string" && path.resolve(input.cwd, target) === file;
 	// These schemas describe literal filesystem operations, not OMP's resource
@@ -259,7 +260,7 @@ function privateTools(input: ForkInput) {
 						details: undefined,
 					};
 				} catch (error) {
-					attemptError = error instanceof Error ? error.message : String(error);
+					writeFailure = error;
 					throw error;
 				}
 			},
@@ -428,34 +429,55 @@ function privateTools(input: ForkInput) {
 				const calls = event.message.content.filter(
 					(part) => part.type === "toolCall",
 				);
-				if (calls.length === 0) return;
-				const first = calls[0];
-				if (
-					event.message.stopReason !== "length" &&
-					calls.length === 1 &&
-					first.name === "write" &&
-					isResultPath(first.arguments?.path) &&
-					typeof first.arguments?.content === "string"
-				) {
-					admitted.set(first.id, first.name);
-					terminate = true;
+				const writes = calls.filter((call) => call.name === "write");
+				const write = writes[0];
+				if (event.message.stopReason === "length") {
+					attemptRejection = "truncated-response";
+				} else if (writes.length > 1) {
+					attemptRejection = "multiple-submissions";
+				} else if (write && calls.length > 1) {
+					attemptRejection = "mixed-submission";
+				} else if (write) {
+					if (
+						typeof write.arguments?.path !== "string" ||
+						typeof write.arguments?.content !== "string"
+					) {
+						attemptRejection = "invalid-arguments";
+					} else if (!isResultPath(write.arguments.path)) {
+						attemptRejection = "wrong-destination";
+					} else {
+						admitted.set(write.id, write.name);
+						terminate = true;
+						return;
+					}
+				} else if (calls.length === 0) {
+					attemptRejection = "missing-submission";
 					return;
-				}
-				const keys = calls.map((call) =>
-					JSON.stringify([call.name, call.arguments]),
-				);
-				if (
-					event.message.stopReason !== "length" &&
-					calls.every(
-						(call) =>
-							EVIDENCE.has(call.name) &&
-							names.includes(call.name) &&
-							helperSchemas.get(call.name)?.safeParse(call.arguments).success,
-					) &&
-					new Set(calls.map(({ id }) => id)).size === calls.length &&
-					new Set(keys).size === calls.length &&
-					calls.length <= limit - helperCalls
+				} else if (
+					!calls.every(
+						(call) => EVIDENCE.has(call.name) && names.includes(call.name),
+					)
 				) {
+					attemptRejection = "forbidden-tool";
+				} else if (
+					!calls.every(
+						(call) =>
+							helperSchemas.get(call.name)?.safeParse(call.arguments).success,
+					)
+				) {
+					attemptRejection = "invalid-arguments";
+				} else if (
+					new Set(calls.map(({ id }) => id)).size !== calls.length ||
+					new Set(
+						calls.map(({ name, arguments: args }) =>
+							JSON.stringify([name, args]),
+						),
+					).size !== calls.length
+				) {
+					attemptRejection = "duplicate-evidence";
+				} else if (calls.length > limit - helperCalls) {
+					attemptRejection = "evidence-budget";
+				} else {
 					admitted = new Map(calls.map(({ id, name }) => [id, name]));
 					return;
 				}
@@ -483,7 +505,8 @@ function privateTools(input: ForkInput) {
 		begin() {
 			active = true;
 			terminate = false;
-			attemptError = undefined;
+			writeFailure = undefined;
+			attemptRejection = undefined;
 			admitted.clear();
 			dispatched.clear();
 		},
@@ -495,8 +518,11 @@ function privateTools(input: ForkInput) {
 		get terminate() {
 			return active && terminate;
 		},
-		get attemptError() {
-			return attemptError;
+		get attemptRejection() {
+			return attemptRejection;
+		},
+		get writeFailure() {
+			return writeFailure;
 		},
 		get helperCalls() {
 			return helperCalls;
@@ -531,6 +557,7 @@ function observeChild(
 					expandPromptTemplates: false,
 					throwOnDrop: true,
 				});
+				if (guard.writeFailure !== undefined) throw guard.writeFailure;
 			} finally {
 				guard.end();
 				emit({ type: "agent_settled" });
@@ -567,8 +594,8 @@ function observeChild(
 		get helperCalls() {
 			return guard.helperCalls;
 		},
-		get attemptError() {
-			return guard.attemptError;
+		get attemptRejection() {
+			return guard.attemptRejection;
 		},
 	};
 }

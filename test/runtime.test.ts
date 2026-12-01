@@ -1070,10 +1070,7 @@ test("an invalid private result is corrected inside the bounded attempt chain", 
 	const child = driver.children[0];
 	assert.ok(child);
 	assert.equal(child.prompts.length, 2, "one same-child correction");
-	assert.match(
-		child.prompts[1] ?? "",
-		/must contain exactly the five required fields/,
-	);
+	assert.match(child.prompts[1] ?? "", /Missing next_step\./);
 	assert.doesNotMatch(child.prompts[1] ?? "", /checked|verify/);
 	assert.equal(continuationMessages(pi).length, 1);
 	assert.equal(
@@ -2752,8 +2749,7 @@ for (const invalidAttempts of [1, 2, 3])
 		);
 		// The existing bounded per-attempt warning precedes each correction;
 		// the third invalid attempt ends with the terminal failure instead.
-		const invalid =
-			"decision result file does not contain one complete JSON object";
+		const invalid = "The result file did not contain one complete JSON object";
 		const retries = Array.from(
 			{ length: Math.min(invalidAttempts, 2) },
 			(_, index) =>

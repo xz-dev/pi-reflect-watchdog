@@ -254,6 +254,25 @@ test("reask prompt requires the same file submission", () => {
 	assert.doesNotMatch(reask, /[Tt]railing/);
 });
 
+test("shared reasks distinguish a rejected batch from a missing field", () => {
+	const mixed = buildReflectionReaskPrompt("opaque diagnostic", {
+		kind: "mixed-submission",
+	});
+	assert.match(mixed, /mixed with another tool call/);
+	assert.doesNotMatch(mixed, /opaque diagnostic/);
+	const result = parseReflectionArguments({
+		type: "NO_ISSUE",
+		reason: "reason",
+		done: "done",
+		current_step: "work",
+	});
+	assert.ok(!result.valid);
+	assert.match(
+		buildReflectionReaskPrompt(result.error, result.rejection),
+		/Missing next_step\./,
+	);
+});
+
 test("history recovery is optional, branch-scoped JSON data", () => {
 	const locator = {
 		sessionFile: '/missing/session "quoted"\nname.jsonl',

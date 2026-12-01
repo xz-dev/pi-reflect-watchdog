@@ -16,6 +16,11 @@ import {
 	type PrivateSessionEvidence,
 	runPrivateInquiry,
 } from "pi-extension-utils/private-inquiry";
+import {
+	describeInquiryRejection,
+	formatInquiryFailure,
+	type InquiryProgress,
+} from "pi-extension-utils/private-inquiry-feedback";
 import { publishSemanticHook } from "pi-extension-utils/semantic-hook";
 import {
 	ACCOUNTING_BOUNDARY_ENTRY,
@@ -153,11 +158,8 @@ interface ActiveReflection extends PendingReflection {
 		startedAt: number;
 		stage: NonNullable<WidgetState["progress"]>["stage"];
 		attempt?: number;
-		activeHelpers: Map<string, string>;
-		/** Content-free stream of the current private response: latest
-		 * delta kind + total streamed chars. Never holds delta text. */
-		streamKind?: "thinking" | "writing" | "tool call";
-		streamCount?: number;
+		tools?: InquiryProgress["tools"];
+		stream?: InquiryProgress["stream"];
 	};
 	unsubscribeChild?: () => void;
 	/** Sanitized terminal-assistant metadata of the exact accepted private
@@ -944,11 +946,8 @@ function reflectionProgress(runtime: Runtime): WidgetState["progress"] {
 			elapsedMs: Math.max(0, runtime.services.now() - progress.startedAt),
 			attempt: progress.attempt,
 			attemptLimit: MAX_REFLECTION_REASKS,
-			tools: [...new Set(progress.activeHelpers.values())],
-			stream:
-				progress.streamKind === undefined
-					? undefined
-					: { kind: progress.streamKind, count: progress.streamCount ?? 0 },
+			tools: progress.tools ?? [],
+			stream: progress.stream,
 		};
 	} catch {
 		return undefined;
@@ -959,7 +958,6 @@ function updateReflectionProgress(
 	runtime: Runtime,
 	active: ActiveReflection,
 	stage: NonNullable<WidgetState["progress"]>["stage"],
-	attempt?: number,
 ): void {
 	try {
 		if (
@@ -969,7 +967,6 @@ function updateReflectionProgress(
 		)
 			return;
 		active.progress.stage = stage;
-		if (attempt !== undefined) active.progress.attempt = attempt;
 		refreshWidget(runtime);
 		scheduleRefresh(runtime, runtime.services);
 	} catch {
@@ -980,108 +977,22 @@ function updateReflectionProgress(
 function observeReflectionProgress(
 	runtime: Runtime,
 	active: ActiveReflection,
-	event: unknown,
+	snapshot: InquiryProgress,
 ): void {
-	try {
-		if (
-			!visibleReflection(runtime, active) ||
-			active.revoked ||
-			active.progress === undefined ||
-			!isRecord(event)
-		)
-			return;
-		const progress = active.progress;
-		if (event.type === "tool_execution_start") {
-			// The pinned evidence profile admits whole helper-only batches before execution.
-			if (
-				typeof event.toolCallId !== "string" ||
-				typeof event.toolName !== "string" ||
-				!["read", "ls", "grep", "find"].includes(event.toolName)
-			)
-				return;
-			progress.activeHelpers.set(event.toolCallId, event.toolName);
-			updateReflectionProgress(runtime, active, "tools");
-		} else if (event.type === "tool_execution_end") {
-			if (
-				typeof event.toolCallId !== "string" ||
-				!progress.activeHelpers.delete(event.toolCallId)
-			)
-				return;
-			updateReflectionProgress(
-				runtime,
-				active,
-				progress.activeHelpers.size > 0 ? "tools" : "waiting for model",
-			);
-		} else if (
-			event.type === "agent_start" ||
-			event.type === "turn_start" ||
-			event.type === "auto_retry_start"
-		) {
-			updateReflectionProgress(
-				runtime,
-				active,
-				progress.activeHelpers.size > 0
-					? "tools"
-					: progress.stage === "correcting"
-						? "correcting"
-						: "waiting for model",
-			);
-		} else if (event.type === "message_start") {
-			// A new assistant response resets the stream; nothing painted yet.
-			const message = event.message;
-			if (!isRecord(message) || message.role !== "assistant") return;
-			progress.streamKind = undefined;
-			progress.streamCount = undefined;
-		} else if (event.type === "message_update") {
-			const message = event.message;
-			const delta = event.assistantMessageEvent;
-			if (
-				!isRecord(message) ||
-				message.role !== "assistant" ||
-				!isRecord(delta)
-			)
-				return;
-			const kind =
-				delta.type === "thinking_delta"
-					? "thinking"
-					: delta.type === "text_delta"
-						? "writing"
-						: delta.type === "toolcall_delta"
-							? "tool call"
-							: undefined;
-			if (kind === undefined) return;
-			const length = typeof delta.delta === "string" ? delta.delta.length : 0;
-			const nextCount = (progress.streamCount ?? 0) + length;
-			// Repaint only when the visible kind or braille frame changes;
-			// the 1s elapsed tick already refreshes the count otherwise.
-			const visibleChange =
-				progress.streamKind !== kind ||
-				Math.floor((progress.streamCount ?? 0) / 24) !==
-					Math.floor(nextCount / 24);
-			progress.streamKind = kind;
-			progress.streamCount = nextCount;
-			if (visibleChange && progress.activeHelpers.size === 0)
-				updateReflectionProgress(
-					runtime,
-					active,
-					progress.stage === "correcting" ? "correcting" : "waiting for model",
-				);
-		} else if (event.type === "message_end") {
-			const message = event.message;
-			if (!isRecord(message) || message.role !== "assistant") return;
-			const hadStream = progress.streamKind !== undefined;
-			progress.streamKind = undefined;
-			progress.streamCount = undefined;
-			if (hadStream && progress.activeHelpers.size === 0)
-				updateReflectionProgress(
-					runtime,
-					active,
-					progress.stage === "correcting" ? "correcting" : "waiting for model",
-				);
-		}
-	} catch {
-		// Child observations are presentation only.
-	}
+	if (
+		!visibleReflection(runtime, active) ||
+		active.revoked ||
+		active.progress === undefined
+	)
+		return;
+	const progress = active.progress;
+	if (snapshot.answer === undefined) delete progress.attempt;
+	else progress.attempt = snapshot.answer;
+	if (snapshot.tools === undefined) delete progress.tools;
+	else progress.tools = snapshot.tools;
+	if (snapshot.stream === undefined) delete progress.stream;
+	else progress.stream = snapshot.stream;
+	updateReflectionProgress(runtime, active, snapshot.phase);
 }
 
 function statusState(runtime: Runtime): WidgetState {
@@ -1371,7 +1282,6 @@ async function forkObservedChild(
 	const off = child.subscribe((event) => {
 		if (!subscribed || !ownsAttempt()) return;
 		observeChildEvent(active, event);
-		observeReflectionProgress(runtime, active, event);
 		if (runtime.ctx !== null) observe(runtime, runtime.ctx);
 	});
 	const cleanup = () => {
@@ -1381,7 +1291,6 @@ async function forkObservedChild(
 			off();
 		} catch {}
 		if (ownsAttempt()) {
-			active.progress?.activeHelpers.clear();
 			active.compactionRetryActive = false;
 			if (active.childWorking) {
 				active.childWorking = false;
@@ -1397,13 +1306,6 @@ async function forkObservedChild(
 			if (!subscribed || !ownsAttempt()) return;
 			promptStart = child.messages.length;
 			active.privateSource = undefined;
-			const attempt = (active.progress?.attempt ?? 0) + 1;
-			updateReflectionProgress(
-				runtime,
-				active,
-				attempt > 1 ? "correcting" : "waiting for model",
-				attempt,
-			);
 			return child.prompt(text);
 		},
 		abort: () => child.abort(),
@@ -1449,6 +1351,9 @@ async function forkObservedChild(
 		get attemptError() {
 			return child.attemptError;
 		},
+		get attemptRejection() {
+			return child.attemptRejection;
+		},
 		get helperCalls() {
 			return child.helperCalls;
 		},
@@ -1489,7 +1394,6 @@ function reserveReflection(
 		active.progress = {
 			startedAt: runtime.services.now(),
 			stage: "preparing",
-			activeHelpers: new Map(),
 		};
 		refreshWidget(runtime);
 		scheduleRefresh(runtime, runtime.services);
@@ -1524,55 +1428,6 @@ function releaseReflectionSlot(
 	maybeDispatch(runtime);
 }
 
-/**
- * Human-only evidence clause of the terminal failure notice: the verified
- * absolute child JSONL path, or an honest unavailable reason — never the
- * parent session or an invented locator.
- */
-function sessionEvidenceNote(
-	session: PrivateSessionEvidence | undefined,
-): string {
-	if (session?.kind === "available")
-		return `Private session JSONL retained: ${session.path}`;
-	if (session?.kind === "unavailable" && session.reason === "no-session")
-		return "No private session was created.";
-	const reason = session?.kind === "unavailable" ? ` (${session.reason})` : "";
-	return `Private session evidence unavailable${reason}.`;
-}
-
-/** Columns the host's `Warning: ` wrapper pads on each horizontal edge. */
-const NOTICE_HORIZONTAL_PADDING = 2;
-/** Terminal width when the host reports none or an invalid value. */
-const NOTICE_FALLBACK_COLUMNS = 80;
-
-/**
- * Bounded `Last error:` preview of the current failure's final error text,
- * in display columns: the label plus the error, wrapped at the content
- * width (terminal columns minus host padding) and capped at two rows with
- * an ellipsis inside the last row. `columns` is a full terminal width.
- */
-function formatLastErrorPreview(
-	host: WatchdogHost,
-	error: string,
-	columns: number,
-): string {
-	const width = Math.max(1, columns - NOTICE_HORIZONTAL_PADDING);
-	const lines = host.wrap(`Last error: ${error.trim()}`, width);
-	if (lines.length <= 2) return lines.join("\n");
-	// Rows beyond the second are dropped: mark the omission with an
-	// ellipsis inside row 2 even when that row's own text still fits.
-	const row2 = `${host.truncate(lines[1] ?? "", Math.max(0, width - 1), "")}…`;
-	return [lines[0], host.stripControls(row2)].join("\n");
-}
-
-/** Terminal columns sampled once per notice; 80 when absent or invalid. */
-function noticeColumns(): number {
-	const columns = process.stdout.columns;
-	return Number.isInteger(columns) && columns > 0
-		? columns
-		: NOTICE_FALLBACK_COLUMNS;
-}
-
 /** Error text eligible for the preview: a nonblank string, nothing else.
  * Terminal control sequences are removed — the host re-injects its own
  * styling and raw provider bytes must never reach the terminal as codes. */
@@ -1605,12 +1460,20 @@ function notifyReflectionFailure(
 ): void {
 	try {
 		const text = lastErrorText(host, error);
+		const notice = formatInquiryFailure({
+			summary: `Reflection failed: ${summary}.`,
+			...(text === undefined ? {} : { error: text }),
+			...(session === undefined ? {} : { session }),
+			columns: process.stdout.columns,
+			text: {
+				strip: host.stripControls,
+				wrap: host.wrap,
+				truncate: (line, width, ellipsis = "") =>
+					host.stripControls(host.truncate(line, width, ellipsis)),
+			},
+		});
 		ctx.ui.notify(
-			text === undefined
-				? `Reflection failed: ${summary}. ${sessionEvidenceNote(session)}`
-				: `Reflection failed: ${summary}.\n` +
-						`${formatLastErrorPreview(host, text, noticeColumns())}\n` +
-						sessionEvidenceNote(session),
+			text === undefined ? notice.replace("\n", " ") : notice,
 			"warning",
 		);
 	} catch {
@@ -1657,12 +1520,6 @@ async function runPrivateReflection(
 				const correlation = { ...active.correlation, attempt };
 				active.correlation = correlation;
 				active.privateSource = undefined;
-				if (active.progress !== undefined) {
-					delete active.progress.attempt;
-					delete active.progress.streamKind;
-					delete active.progress.streamCount;
-				}
-				updateReflectionProgress(runtime, active, "preparing");
 				const captured = active.fork;
 				let fork = captured;
 				if (fork === undefined) {
@@ -1704,19 +1561,24 @@ async function runPrivateReflection(
 			isCurrent,
 			invalidAttemptLimit: MAX_REFLECTION_REASKS,
 			validate: (payload) => {
-				updateReflectionProgress(runtime, active, "validating");
 				const validation = parseReflectionArguments(
 					prepareReflectionArguments(payload),
 				);
 				if (validation.valid)
 					return { valid: true, value: validation.decision };
-				return { valid: false, error: validation.error };
+				return {
+					valid: false,
+					error: validation.error,
+					...(validation.rejection && { rejection: validation.rejection }),
+				};
 			},
 			prompt: () => prompt,
-			correction: (error) => buildReflectionReaskPrompt(error),
+			correction: (error, _file, rejection) =>
+				buildReflectionReaskPrompt(error, rejection),
+			onProgress: (snapshot) =>
+				observeReflectionProgress(runtime, active, snapshot),
 			// Existing bounded per-attempt warning before each same-child retry.
 			onResponse: (observation) => {
-				updateReflectionProgress(runtime, active, "validating");
 				if (
 					observation.outcome.kind !== "invalid" ||
 					observation.attempt >= MAX_REFLECTION_REASKS ||
@@ -1724,8 +1586,13 @@ async function runPrivateReflection(
 					runtime.ctx === null
 				)
 					return;
+				const reason =
+					observation.outcome.rejection &&
+					observation.outcome.rejection.kind !== "schema"
+						? describeInquiryRejection(observation.outcome.rejection)
+						: observation.outcome.error;
 				runtime.ctx.ui.notify(
-					`Reflection attempt ${observation.attempt}/${MAX_REFLECTION_REASKS} invalid: ${observation.outcome.error.replace(/\.$/, "")}; retrying.`,
+					`Reflection attempt ${observation.attempt}/${MAX_REFLECTION_REASKS} invalid: ${reason.replace(/\.$/, "")}; retrying.`,
 					"warning",
 				);
 			},
@@ -1787,9 +1654,15 @@ async function runPrivateReflection(
 				runtime.ctx,
 				result.kind === "decision-failed"
 					? "the private reflection exhausted its result corrections"
-					: "the private reflection ended in an execution error",
+					: result.stage === "setup"
+						? "the private reflection failed during setup"
+						: "the private reflection ended in an execution error",
 				result.session,
-				result.error,
+				result.kind === "decision-failed" &&
+					result.rejection &&
+					result.rejection.kind !== "schema"
+					? describeInquiryRejection(result.rejection)
+					: result.error,
 			);
 	} catch (error) {
 		// A thrown boundary error carries no verified child evidence: report

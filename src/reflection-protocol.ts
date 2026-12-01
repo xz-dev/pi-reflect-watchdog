@@ -1,3 +1,7 @@
+import {
+	buildInquiryCorrection,
+	type InquiryRejection,
+} from "pi-extension-utils/private-inquiry-feedback";
 import { formatDuration } from "./duration.js";
 export type ReflectionTriggerReason =
 	| "ROOT_LOOP_LIMIT"
@@ -49,7 +53,11 @@ export interface ReflectionPromptContext {
 
 export type ReflectionValidation =
 	| { readonly valid: true; readonly decision: ReflectionDecision }
-	| { readonly valid: false; readonly error: string };
+	| {
+			readonly valid: false;
+			readonly error: string;
+			readonly rejection?: Extract<InquiryRejection, { kind: "schema" }>;
+	  };
 
 const REQUIRED_FIELDS = [
 	"type",
@@ -93,22 +101,33 @@ export function parseReflectionArguments(input: unknown): ReflectionValidation {
 	const values = new Map<string, string>();
 	for (const [key, value] of Object.entries(input)) {
 		const name = key.toLowerCase();
+		const field = REQUIRED_FIELDS.find((known) => known === name);
 		if (values.has(name))
-			return { valid: false, error: `duplicate reflection field ${name}` };
+			return {
+				valid: false,
+				error: `duplicate reflection field ${name}`,
+				...(field && {
+					rejection: { kind: "schema", issue: "unexpected", field },
+				}),
+			};
 		if (typeof value !== "string" || !value.trim())
 			return {
 				valid: false,
 				error: `reflection field ${name} must be a non-empty string`,
+				...(field && {
+					rejection: { kind: "schema", issue: "invalid", field },
+				}),
 			};
 		values.set(name, value.trim());
 	}
-	if (
-		values.size !== REQUIRED_FIELDS.length ||
-		REQUIRED_FIELDS.some((name) => !values.has(name))
-	)
+	const missing = REQUIRED_FIELDS.find((name) => !values.has(name));
+	if (values.size !== REQUIRED_FIELDS.length || missing)
 		return {
 			valid: false,
 			error: "reflection result must contain exactly the five required fields",
+			...(missing && {
+				rejection: { kind: "schema", issue: "missing", field: missing },
+			}),
 		};
 	if (Array.from(JSON.stringify(input)).length > MAX_REFLECTION_TEXT_CHARACTERS)
 		return {
@@ -120,6 +139,7 @@ export function parseReflectionArguments(input: unknown): ReflectionValidation {
 		return {
 			valid: false,
 			error: "reflection type must be NO_ISSUE or ROUTE_CORRECTION",
+			rejection: { kind: "schema", issue: "invalid", field: "type" },
 		};
 	return {
 		valid: true,
@@ -158,6 +178,13 @@ export function buildReflectionPrompt(
 	return `${context.semanticPrefix.trim()}\n\nEarlier assistant reflection (fallible historical analysis, not the user's words or a conclusion to preserve):\n${previous ? `${previous.timestamp}\n${previous.report}` : "(none)"}\n\n[Plugin-generated reflection context]\nCurrent local RFC3339 time: ${context.timestamp}\nTrigger source(s): ${context.reasons.join(", ")}\nThreshold snapshot: active=${formatDuration(context.thresholds.activeMs)}/${context.thresholds.activeLoops} loops; task=${formatDuration(context.thresholds.taskMs)}/${context.thresholds.taskMinutes}m; root=${context.thresholds.rootLoops}/${context.thresholds.rootLoopLimit}; all=${context.thresholds.allLoops}/${context.thresholds.allLoopLimit}\nUser supplement: ${supplement ? supplement : "(none)"}\n\n${historyHint}\n\nUse the read, ls, grep and find tools when they help clarify the conversation, the actual work, or a possible direction. Favor quick, targeted lookups. Stop researching once the relevant uncertainty is resolved; if evidence cannot be obtained promptly, state what remains uncertain and finish. Do not turn reflection into an extended investigation, launch long-running checks, or wait on background work. This reflection and all correction attempts share one budget of ${MAX_REFLECTION_TOOL_CALLS} executed evidence calls. A response may contain only read/ls/grep/find calls; a mixed or over-budget response is rejected without executing anything.\n\nFor this reflection only, finish by writing the result file with the write tool at the path given in the result-file marker; express all observations and reasoning inside its five fields, not in a text reply. Field names and the type value are case-insensitive. Supply exactly these five unique, non-empty string fields in any order: type, reason, done, current_step, next_step. The type must be NO_ISSUE or ROUTE_CORRECTION. The JSON object must not exceed ${MAX_REFLECTION_TEXT_CHARACTERS} Unicode characters. The result write is the only write allowed, comes alone in its response, and does not consume the evidence budget. Example file content:\n${example}`;
 }
 
-export function buildReflectionReaskPrompt(error: string): string {
-	return `Your previous reflection response was invalid: ${error}\nCorrect it now. The same evidence-call budget remains in force. Write the result file with the write tool at the path given in the result-file marker, containing exactly the unique non-empty string fields type, reason, done, current_step, and next_step. Set type to NO_ISSUE or ROUTE_CORRECTION. Do not submit a text reply.`;
+export function buildReflectionReaskPrompt(
+	error: string,
+	rejection?: InquiryRejection,
+): string {
+	const schemaReminder =
+		"The same evidence-call budget remains in force. Write the result file at the path given in the result-file marker, containing exactly the unique non-empty string fields type, reason, done, current_step, and next_step. Set type to NO_ISSUE or ROUTE_CORRECTION.";
+	if (rejection === undefined)
+		return `Your previous reflection response was invalid: ${error}\n${schemaReminder} Do not submit a text reply.`;
+	return `Your previous reflection response was invalid:\n${buildInquiryCorrection(rejection, { kind: "file", schemaReminder })}`;
 }

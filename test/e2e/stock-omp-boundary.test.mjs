@@ -641,6 +641,14 @@ test("packed OMP rejects mixed and over-budget evidence without spending the res
 			),
 		).length;
 	assert.deepEqual(privateRequests.map(corrections), [0, 1, 1, 2]);
+	assert.match(
+		requestText(privateRequests[1]),
+		/result submission was mixed with another tool call/,
+	);
+	assert.match(
+		requestText(privateRequests[3]),
+		/evidence batch exceeded the remaining allowance/,
+	);
 	for (const [i, call] of evidenceCalls.entries())
 		assert.ok(
 			requestText(privateRequests[2]).includes(

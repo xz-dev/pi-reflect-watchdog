@@ -1390,19 +1390,19 @@ test("packed private evidence budget: ten helpers across corrections, eleventh a
 	);
 	assert.match(
 		text(requests[2].body.messages.at(-1)),
-		/previous reflection response was invalid: A response must be either one write call to the designated result file, or only read\/ls\/grep\/find evidence calls; nothing was executed/,
+		/The response requested a tool that is unavailable to this review; no call in that batch ran/,
 	);
 	assert.match(
 		text(requests[4].body.messages.at(-1)),
-		/previous reflection response was invalid: The evidence lookup budget \(10\) is exhausted or would be exceeded; nothing was executed/,
+		/The evidence batch exceeded the remaining allowance; none of its calls ran/,
 	);
 	assert.deepEqual(
 		fixture
 			.notices()
 			.filter((notice) => /^Reflection (attempt|failed)/.test(notice)),
 		[
-			"Reflection attempt 1/3 invalid: A response must be either one write call to the designated result file, or only read/ls/grep/find evidence calls; nothing was executed; retrying.",
-			"Reflection attempt 2/3 invalid: The evidence lookup budget (10) is exhausted or would be exceeded; nothing was executed. Write the result file now; retrying.",
+			"Reflection attempt 1/3 invalid: The response requested a tool that is unavailable to this review; no call in that batch ran; retrying.",
+			"Reflection attempt 2/3 invalid: The evidence batch exceeded the remaining allowance; none of its calls ran; retrying.",
 		],
 	);
 	assert.equal(fixture.mainRequests().length, 2, "accepted result: one wake");
