@@ -1357,6 +1357,9 @@ async function forkObservedChild(
 		get helperCalls() {
 			return child.helperCalls;
 		},
+		get workExhausted() {
+			return child.workExhausted;
+		},
 	};
 	return observed;
 }

@@ -153,6 +153,17 @@ async function installOmpArtifact(fixture) {
 	const plugins = path.join(fixture.env.HOME, ".omp", "plugins");
 	await mkdir(plugins);
 	await writeFile(path.join(plugins, "package.json"), '{"private":true}\n');
+	// Keep the OMP process isolated; only the installer needs Git transport
+	// (including a test runner's command-scoped config for unpublished pins).
+	const gitEnv = Object.fromEntries(
+		Object.entries(process.env).filter(
+			([key]) =>
+				key === "SSH_AUTH_SOCK" ||
+				key === "GIT_ALLOW_PROTOCOL" ||
+				key === "GIT_CONFIG_COUNT" ||
+				/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key),
+		),
+	);
 	const installed = await runBoundedProcess(
 		"npm",
 		[
@@ -163,7 +174,7 @@ async function installOmpArtifact(fixture) {
 			"--no-fund",
 			path.resolve(artifact),
 		],
-		{ cwd: plugins, env: fixture.env, timeoutMs: 120_000 },
+		{ cwd: plugins, env: { ...fixture.env, ...gitEnv }, timeoutMs: 120_000 },
 	);
 	assert.equal(installed.status, 0, installed.stderr);
 	await assert.rejects(
@@ -561,6 +572,10 @@ test("packed OMP rejects mixed and over-budget evidence without spending the res
 					"over-budget",
 				);
 			case 3:
+			case 4:
+			case 5:
+				return { chunks: [{ content: "Not a submitted result" }] };
+			case 6:
 				return reflectionResponse(
 					{
 						type: "NO_ISSUE",
@@ -623,12 +638,19 @@ test("packed OMP rejects mixed and over-budget evidence without spending the res
 	const privateRequests = fixture.provider.requests.filter(
 		isPrivateReflectionRequest,
 	);
-	assert.equal(privateRequests.length, 4);
-	for (const request of privateRequests) {
+	assert.equal(privateRequests.length, 7);
+	for (const [index, request] of privateRequests.entries()) {
 		const toolNames = request.body.tools
 			.map((tool) => tool.function.name)
 			.sort();
-		assert.deepEqual(toolNames, ["find", "grep", "ls", "read", "write"]);
+		assert.deepEqual(
+			toolNames,
+			index < 2 ? ["find", "grep", "ls", "read", "write"] : ["write"],
+		);
+		assert.equal(
+			/evidence allowance is exhausted/.test(requestText(request)),
+			index >= 2,
+		);
 		assert.equal(
 			requestText(request).includes("FORBIDDEN-FILE-CONTENT"),
 			false,
@@ -640,7 +662,7 @@ test("packed OMP rejects mixed and over-budget evidence without spending the res
 				"Your previous reflection response was invalid",
 			),
 		).length;
-	assert.deepEqual(privateRequests.map(corrections), [0, 1, 1, 2]);
+	assert.deepEqual(privateRequests.map(corrections), [0, 1, 1, 2, 3, 4, 5]);
 	assert.match(
 		requestText(privateRequests[1]),
 		/result submission was mixed with another tool call/,

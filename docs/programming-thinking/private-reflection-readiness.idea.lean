@@ -125,6 +125,22 @@ def performEffect (state : OperationState) (operation : Nat) (effect : Effect) :
             feedbackRequests := state.history.feedbackRequests + 1 } }
   else state
 
+-- Finalization offers result-only requests after real evidence exhaustion. Its
+-- slots are operation-local and separate from the ordinary correction count.
+def mayFinalize (state : OperationState) (operation : Nat)
+    (spentEvidence windowRounds : Nat) : Prop :=
+  mayEffect state operation ∧ spentEvidence = 10 ∧ windowRounds < 5
+
+theorem finalization_is_bounded (state : OperationState) (operation spentEvidence rounds : Nat)
+    (admitted : mayFinalize state operation spentEvidence rounds) :
+    spentEvidence = 10 ∧ rounds + 1 ≤ 5 := by
+  exact ⟨admitted.2.1, admitted.2.2⟩
+
+theorem revoked_finalization_cannot_request (state : OperationState) (reason : Revocation)
+    (operation spentEvidence rounds : Nat) :
+    ¬ mayFinalize (revoke state reason) operation spentEvidence rounds := by
+  simp [mayFinalize, mayEffect, revoke]
+
 -- Both hosts share result authority; only busy delivery differs to avoid interrupting OMP tools.
 inductive Host where | pi | omp deriving DecidableEq
 inductive Delivery where | steer | followUp | triggerOne deriving DecidableEq

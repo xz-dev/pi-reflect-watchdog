@@ -204,6 +204,7 @@ function privateTools(input: ForkInput) {
 	let admitted = new Map<string, string>();
 	const dispatched = new Set<string>();
 	let terminate = false;
+	let workExhausted = false;
 	let helperCalls = 0;
 	let writeFailure: unknown;
 	let attemptRejection: PrivateChildSession["attemptRejection"];
@@ -499,12 +500,17 @@ function privateTools(input: ForkInput) {
 					};
 				admitted.delete(event.toolCallId);
 				dispatched.add(event.toolCallId);
-				if (evidence) helperCalls += 1;
+				if (evidence) {
+					helperCalls += 1;
+					workExhausted =
+						input.finishOnHelperExhaustion === true && helperCalls === limit;
+				}
 			});
 		},
 		begin() {
 			active = true;
 			terminate = false;
+			workExhausted = false;
 			writeFailure = undefined;
 			attemptRejection = undefined;
 			admitted.clear();
@@ -527,6 +533,16 @@ function privateTools(input: ForkInput) {
 		get helperCalls() {
 			return helperCalls;
 		},
+		get workExhausted() {
+			return workExhausted;
+		},
+		get resultOnly() {
+			return (
+				input.finishOnHelperExhaustion === true &&
+				input.profile?.kind === "read-only-evidence" &&
+				helperCalls >= limit
+			);
+		},
 	};
 }
 
@@ -545,11 +561,15 @@ function observeChild(
 	// A terminal batch can finish normally without asking the model to
 	// acknowledge its tool result. This is not an abort of the SDK session.
 	const removeGate = session.agent.addBeforeModelCall(() =>
-		guard.terminate ? { stop: true } : undefined,
+		guard.terminate || guard.workExhausted ? { stop: true } : undefined,
 	);
 	return {
 		async prompt(text) {
 			signal?.throwIfAborted();
+			if (guard.resultOnly && session.getActiveToolNames().length !== 1) {
+				await session.setActiveToolsByName(["write"]);
+				signal?.throwIfAborted();
+			}
 			guard.begin();
 			try {
 				await session.prompt(text, {
@@ -593,6 +613,9 @@ function observeChild(
 		},
 		get helperCalls() {
 			return guard.helperCalls;
+		},
+		get workExhausted() {
+			return guard.workExhausted;
 		},
 		get attemptRejection() {
 			return guard.attemptRejection;

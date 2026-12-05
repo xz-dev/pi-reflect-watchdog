@@ -17,8 +17,10 @@ import {
 	modelConfig,
 	privateReflectionPlan,
 	privateResultPath,
+	reflectionResponse,
 	requestText,
 	startFakeProvider,
+	toolCallResponse,
 } from "../../scripts/e2e/fake-provider.mjs";
 import {
 	assertSingleWatchdogCommand,
@@ -1252,13 +1254,15 @@ test("packed replacement inherits only two remaining helpers and publishes once"
 	const plan = privateReflectionPlan(
 		(request) => {
 			files.add(privateResultPath(request));
+			if (/evidence allowance is exhausted/.test(requestText(request)))
+				return [VALID];
 			return files.size === 1
 				? [
 						{ steps: [reads(8, 0), [{ name: "wrong_tool", args: {} }]] },
 						invalid,
 						invalid,
 					]
-				: [{ steps: [reads(2, 8), reads(1, 10)] }, VALID];
+				: [{ steps: [reads(2, 8)] }];
 		},
 		() => ordinary(),
 	);
@@ -1281,7 +1285,7 @@ test("packed replacement inherits only two remaining helpers and publishes once"
 		"recovery hook",
 	);
 	await settledAfter(rpc, 2);
-	assertPrivateRequests(fixture, plan, 7);
+	assertPrivateRequests(fixture, plan, 6);
 	assert.equal(files.size, 2);
 	const requests = fixture.privateRequests();
 	const lines = new Set(
@@ -1297,7 +1301,11 @@ test("packed replacement inherits only two remaining helpers and publishes once"
 		requestText(requests[4]),
 		/previous reflection response was invalid|evidence-line-1\b/,
 	);
-	assert.match(requestText(requests[6]), /budget \(2\) is exhausted/);
+	assert.match(requestText(requests[5]), /evidence allowance is exhausted/);
+	assert.deepEqual(
+		requests[5].body.tools.map((tool) => tool.function.name),
+		["write"],
+	);
 	assert.deepEqual(
 		fixture.notices().filter((notice) => /^Reflection failed/.test(notice)),
 		[],
@@ -1325,28 +1333,31 @@ test("packed private evidence budget: ten helpers across corrections, eleventh a
 			name: "read",
 			args: { path: "evidence.txt", offset: offset + index + 1, limit: 1 },
 		}));
-	const plan = privateReflectionPlan(
-		[
-			// Attempt 1: five helpers execute; the mixed batch runs nothing.
-			{
-				steps: [
-					reads(5, 0),
+	let step = 0;
+	const plan = ({ request }) => {
+		if (!isPrivateReflectionRequest(request)) return ordinary();
+		switch (step++) {
+			case 0:
+				return toolCallResponse(reads(5, 0), "first-five");
+			case 1:
+				return toolCallResponse(
 					[
-						{
-							name: "read",
-							args: { path: "evidence.txt", offset: 20, limit: 1 },
-						},
+						...reads(1, 19),
 						{ name: "bash", args: { command: `touch ${marker}` } },
 					],
-				],
-			},
-			// Attempt 2: helpers six to ten execute; the eleventh is refused.
-			{ steps: [reads(5, 5), reads(1, 10)] },
-			// Attempt 3: the result write is accepted after exhaustion.
-			VALID,
-		],
-		() => ordinary(),
-	);
+					"mixed",
+				);
+			case 2:
+				return toolCallResponse(reads(5, 5), "last-five");
+			case 3:
+				return toolCallResponse(reads(1, 10), "refused-eleventh");
+			case 7:
+				return reflectionResponse(VALID, request);
+			default:
+				return { chunks: [{ content: "Not a submitted result" }] };
+		}
+	};
+	plan.violations = [];
 	const fixture = await startPrivateFixture(
 		t,
 		"pi-reflect-private-budget-",
@@ -1370,11 +1381,20 @@ test("packed private evidence budget: ten helpers across corrections, eleventh a
 	await settledAfter(rpc, 2);
 	await sleep(500);
 	await assert.rejects(access(marker), "the forbidden bash call never ran");
-	// Requests: initial → five reads; tool results → mixed batch (refused);
-	// correction → five reads; tool results → eleventh (refused);
-	// correction → valid write (accepted with no further request).
-	assertPrivateRequests(fixture, plan, 5);
+	// Three requests spend the evidence allowance; the fifth result-only request succeeds.
+	assertPrivateRequests(fixture, plan, 8);
 	const requests = fixture.privateRequests();
+	assert.doesNotMatch(
+		requestText(requests[2]),
+		/evidence allowance is exhausted/,
+	);
+	for (const request of requests.slice(3)) {
+		assert.match(requestText(request), /evidence allowance is exhausted/);
+		assert.deepEqual(
+			request.body.tools.map((tool) => tool.function.name),
+			["write"],
+		);
+	}
 	const executedLines = new Set(
 		requests
 			.flatMap((request) => toolResults(request))
@@ -1402,7 +1422,6 @@ test("packed private evidence budget: ten helpers across corrections, eleventh a
 			.filter((notice) => /^Reflection (attempt|failed)/.test(notice)),
 		[
 			"Reflection attempt 1/3 invalid: The response requested a tool that is unavailable to this review; no call in that batch ran; retrying.",
-			"Reflection attempt 2/3 invalid: The evidence batch exceeded the remaining allowance; none of its calls ran; retrying.",
 		],
 	);
 	assert.equal(fixture.mainRequests().length, 2, "accepted result: one wake");
