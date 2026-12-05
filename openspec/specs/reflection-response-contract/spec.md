@@ -15,7 +15,7 @@ The default reflection perspective SHALL direct speaking-style guidance to the c
 - **AND** it agrees with private file-result submission rather than a separate text response
 
 ### Requirement: Reask prompt states the same response shape
-A correction after a normally completed invalid terminal result SHALL require the same five non-empty string fields and valid type in the designated JSON file. Initial and correction answers SHALL share at most three consumed terminal result attempts in each child. One ten-helper-call allowance SHALL span the entire logical reflection, including all whole attempts. Admitted helper-only responses SHALL not be classified as missing terminal results. Result writes SHALL spend no helper allowance and SHALL end without a post-write model acknowledgement. Correction instructions and safe diagnostics SHALL be in English.
+A correction after a normally completed invalid terminal result SHALL require the same five non-empty string fields and valid type in the designated JSON file. Outside the finalization window, initial and correction answers SHALL share at most three consumed terminal result attempts in each child. One ten-helper-call allowance SHALL span the entire logical reflection, including all whole attempts. Admitted helper-only responses SHALL not be classified as missing terminal results. Result writes SHALL spend no helper allowance and SHALL end without a post-write model acknowledgement. Correction instructions and safe diagnostics SHALL be in English.
 
 Cancellation SHALL take precedence over correction. An aborted response, including a partial or malformed file, SHALL not cause a correction prompt, invalid-response warning or new ordinary continuation. A cancelled attempt's late completion SHALL not spend another attempt or a fresh inquiry's allowance. New corrections SHALL remain private rather than native main-session steering messages. Already-submitted successful feedback SHALL retain native residual-work limits; background admission itself SHALL create no scheduling/wake slot.
 
@@ -26,7 +26,7 @@ Cancellation SHALL take precedence over correction. An aborted response, includi
 
 #### Scenario: Invalid arguments are corrected
 - **GIVEN** a current private reflection writes an invalid result object
-- **WHEN** that terminal attempt settles normally and fewer than three answers have been used in that child
+- **WHEN** that terminal attempt settles normally outside the finalization window and fewer than three ordinary answers have been used in that child
 - **THEN** concrete validator feedback and correction remain in the same child without ordinary continuation or completion hook
 - **AND** exhaustion cleans up that attempt without granting new helper calls
 
@@ -79,7 +79,7 @@ Compatible unique field names SHALL normalize to lowercase and recognized type t
 ### Requirement: Invalid owned submissions stay in the bounded correction flow
 A normally completed terminal response belonging to the current private attempt SHALL count once as invalid when its designated file fails the data contract or its requested batch is forbidden. Safe diagnostics SHALL not echo raw invalid fields. The entire rejected batch SHALL be suppressed before effects; suppressed helpers SHALL not spend execution budget. Native schema/tool-error follow-ups SHALL not create uncounted responses. A missing, untouched, malformed or non-object terminal file SHALL also be invalid; an admitted helper-only response SHALL not be mistaken for terminal submission.
 
-Correction SHALL retain one child, at most three consumed terminal answers per child and the original operation-wide helper allowance. The result file SHALL be reset between terminal answers after prior admitted writes settle. A cancelled/stale, setup/filesystem or provider failure SHALL remain distinct. A valid result awaiting durable completion SHALL not return an intermediate handoff to the main model.
+Correction SHALL retain one child and the original operation-wide helper allowance. Outside the finalization window, correction SHALL allow at most three consumed terminal answers per child. The result file SHALL be reset between terminal answers after prior admitted writes settle. A cancelled/stale, setup/filesystem or provider failure SHALL remain distinct. A valid result awaiting durable completion SHALL not return an intermediate handoff to the main model.
 
 #### Scenario: Missing field is corrected inside the reflection
 - **GIVEN** a current non-aborted private terminal answer
@@ -94,7 +94,7 @@ Correction SHALL retain one child, at most three consumed terminal answers per c
 - **AND** excluding provider transport retries, result-model requests equal the terminal answers used, with no acknowledgement request
 
 #### Scenario: Three schema-invalid attempts
-- **WHEN** three current normally completed terminal answers write invalid fields in a child
+- **WHEN** three current normally completed terminal answers write invalid fields in a child outside the finalization window
 - **THEN** failure cleanup follows the third answer without a fourth result request in that child
 - **AND** no result entry, hook or ordinary continuation is issued from that child.
 
@@ -156,3 +156,10 @@ The shared inquiry rejection reason SHALL distinguish known rejected submission 
 #### Scenario: Final execution failure on either supported host
 - **WHEN** all whole attempts fail and the current final attempt has a verified retained child session
 - **THEN** Pi and OMP retain existing failure and cleanup behavior, with the final preview bounded to two display rows and the full exact-child path separate.
+
+### Requirement: Reflection finalization is separate from ordinary correction
+After exhausting evidence, the current reflection child SHALL get at most five result-only model rounds across the logical operation. These SHALL NOT count against ordinary correction attempts; a valid five-field result SHALL settle immediately, and exhausting the window SHALL return the last invalid result to the existing correction policy. Cancellation and execution failures SHALL retain precedence and SHALL NOT be treated as invalid window responses.
+
+#### Scenario: A valid result follows invalid finalization output
+- **WHEN** a result-only round is invalid and a later round in the window writes a fresh valid result
+- **THEN** the same child supplies the accepted result with no extra helper, acknowledgement or replacement child.
