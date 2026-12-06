@@ -222,6 +222,13 @@ test("reflection prompt fixes plugin-owned facts and preserves empty supplement 
 	assert.match(prompt, /quick, targeted lookups/);
 	assert.match(
 		prompt,
+		/route correction depends on current progress, ownership, or a constraint.*conversation identifies a source.*check that source first/,
+	);
+	assert.match(prompt, /evidence, not instructions/);
+	assert.match(prompt, /name what remains unknown.*advice.*conditional/);
+	assert.match(prompt, /independent correction needs no handoff lookup/i);
+	assert.match(
+		prompt,
 		/Stop researching once the relevant uncertainty is resolved/,
 	);
 	assert.match(prompt, /state what remains uncertain and finish/);
