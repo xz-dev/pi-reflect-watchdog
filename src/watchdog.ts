@@ -79,6 +79,7 @@ const REFLECTION_CONTINUATION_CONTENT = "[assistant]\ncontinue";
 const SEMANTIC_HOOK_TEXT_LIMIT = 4096;
 const REFLECT_COOLDOWN_MIN_LOOPS = 10;
 const REFLECT_COOLDOWN_MAX_LOOPS = 30;
+const REFLECT_COOLDOWN_TASK_LIMIT_MULTIPLIER = 1.5;
 const ACTIVE_TICK_MS = 1_000;
 
 type Timer = ReturnType<typeof setTimeout>;
@@ -839,6 +840,13 @@ function currentCooldown(runtime: Runtime) {
 		branch,
 		reflectCooldownLoops(runtime.config.rootLoopLimit),
 		runtime.host.countableIds?.(branch),
+		{
+			nowMs: Date.now(),
+			durationMs:
+				runtime.config.taskMinutes *
+				60_000 *
+				REFLECT_COOLDOWN_TASK_LIMIT_MULTIPLIER,
+		},
 	);
 }
 
@@ -968,7 +976,6 @@ function updateReflectionProgress(
 			return;
 		active.progress.stage = stage;
 		refreshWidget(runtime);
-		scheduleRefresh(runtime, runtime.services);
 	} catch {
 		// Progress cannot change execution or result authority.
 	}
@@ -995,7 +1002,10 @@ function observeReflectionProgress(
 	updateReflectionProgress(runtime, active, snapshot.phase);
 }
 
-function statusState(runtime: Runtime): WidgetState {
+function statusState(
+	runtime: Runtime,
+	cooldown = currentCooldown(runtime),
+): WidgetState {
 	const counters = currentCounters(runtime);
 	return {
 		progress: reflectionProgress(runtime),
@@ -1010,29 +1020,40 @@ function statusState(runtime: Runtime): WidgetState {
 		rootLoopLimit: runtime.config.rootLoopLimit,
 		allLoops: safeNumber(counters?.allLoops.value),
 		allLoopLimit: runtime.config.allLoopLimit,
-		cooldownRemainingLoops: currentCooldown(runtime).remainingLoops,
+		cooldownRemainingLoops: cooldown.skipAutomatic
+			? cooldown.remainingLoops
+			: undefined,
+		cooldownRemainingMs: cooldown.remainingMs,
 		queuedCancelLabel:
 			runtime.manualQueue.length > 0 ? cancelLabel(runtime) : undefined,
 	};
 }
 
-function statusText(runtime: Runtime): string {
-	return runtime.host.stripControls(formatWidgetText(statusState(runtime)));
-}
-
 function refreshWidget(runtime: Runtime): void {
 	try {
-		if (!owns(runtime) || runtime.ctx === null) return;
-		if (runtime.ctx.mode === "rpc") {
-			runtime.ctx.ui.setStatus(STATUS_KEY, statusText(runtime));
+		const ctx = runtime.ctx;
+		if (!owns(runtime) || (ctx?.mode !== "tui" && ctx?.mode !== "rpc")) {
+			scheduleRefresh(runtime, false);
 			return;
 		}
-		if (runtime.ctx.mode !== "tui") return;
+		// Use one sample: RPC must not publish a live label and stop the ticker
+		// when its deadline falls between rendering and the rearm decision.
+		const cooldown = currentCooldown(runtime);
+		scheduleRefresh(runtime, cooldown.remainingMs !== undefined);
+		if (ctx.mode === "rpc") {
+			ctx.ui.setStatus(
+				STATUS_KEY,
+				runtime.host.stripControls(
+					formatWidgetText(statusState(runtime, cooldown)),
+				),
+			);
+			return;
+		}
 		if (runtime.redrawWidget === undefined) {
-			runtime.redrawWidget = runtime.host.mountWidget(runtime.ctx, () =>
+			runtime.redrawWidget = runtime.host.mountWidget(ctx, () =>
 				statusState(runtime),
 			);
-			runtime.ctx.ui.setStatus(STATUS_KEY, undefined);
+			ctx.ui.setStatus(STATUS_KEY, undefined);
 			return;
 		}
 		runtime.redrawWidget();
@@ -1060,14 +1081,16 @@ function clearWidget(runtime: Runtime): void {
 	} catch {}
 }
 
-function scheduleRefresh(runtime: Runtime, services: RuntimeServices): void {
+function scheduleRefresh(runtime: Runtime, hasTimedCooldown: boolean): void {
+	const { services } = runtime;
 	try {
 		if (
 			!owns(runtime) ||
 			runtime.ctx === null ||
 			(runtime.ctx.mode !== "tui" && runtime.ctx.mode !== "rpc") ||
 			(!currentCounters(runtime)?.anyBusy &&
-				reflectionProgress(runtime) === undefined)
+				reflectionProgress(runtime) === undefined &&
+				!hasTimedCooldown)
 		) {
 			if (runtime.ticker !== undefined) services.clearTimeout(runtime.ticker);
 			runtime.ticker = undefined;
@@ -1088,7 +1111,6 @@ function scheduleRefresh(runtime: Runtime, services: RuntimeServices): void {
 						.refreshBranch(runtime.attachmentInstance)
 						.catch(() => {});
 				refreshWidget(runtime);
-				scheduleRefresh(runtime, services);
 			},
 			ACTIVE_TICK_MS,
 		);
@@ -1153,7 +1175,6 @@ function revokeActiveReflection(runtime: Runtime): void {
 	if (active.progress !== undefined) active.progress.stage = "cancelling";
 	active.abort.abort();
 	refreshWidget(runtime);
-	scheduleRefresh(runtime, runtime.services);
 }
 
 /**
@@ -1399,7 +1420,6 @@ function reserveReflection(
 			stage: "preparing",
 		};
 		refreshWidget(runtime);
-		scheduleRefresh(runtime, runtime.services);
 	} catch {
 		// Missing presentation never changes admission.
 	}
@@ -1422,8 +1442,7 @@ function releaseReflectionSlot(
 	active.childWorking = false;
 	runtime.activeReflection = undefined;
 	if (runtime.ctx !== null) observe(runtime, runtime.ctx);
-	refreshWidget(runtime);
-	scheduleRefresh(runtime, runtime.services);
+	else refreshWidget(runtime);
 	// The drained slot is the dispatch point for an already-pending explicit
 	// manual request — e.g. a /reflect queued during abort settlement. This
 	// is caller-owned queue fulfillment, not threshold reevaluation: an empty
@@ -1917,7 +1936,7 @@ function isAbortedTerminalTakeover(
 	return terminalStopReason === "aborted";
 }
 
-function syncOwnership(runtime: Runtime, services: RuntimeServices): void {
+function syncOwnership(runtime: Runtime): void {
 	if (runtime.stopped || runtime.attachment === null) return;
 	if (runtime.hub.snapshot.main === null)
 		runtime.hub.reclaimMain(runtime.attachment);
@@ -1928,8 +1947,6 @@ function syncOwnership(runtime: Runtime, services: RuntimeServices): void {
 		runtime.manualQueue = [];
 	}
 	runtime.claim = nextClaim;
-	scheduleRefresh(runtime, services);
-	if (!owns(runtime)) return;
 	refreshWidget(runtime);
 }
 
@@ -2106,7 +2123,6 @@ export function createHostWatchdog(
 			if (runtime.stopped || revision !== runtime.scopeRevision) return;
 			runtime.configReady = true;
 			observe(runtime, ctx);
-			scheduleRefresh(runtime, services);
 		};
 		host.bindLifecycle(pi, {
 			isCurrent: scopeIsCurrent,
@@ -2240,14 +2256,11 @@ export function createHostWatchdog(
 			});
 			runtime.attachment = bound.attachment;
 			runtime.claim = hub.mainClaimFor(bound.attachment);
-			runtime.unsubscribeHub = hub.subscribe(() =>
-				syncOwnership(runtime, services),
-			);
+			runtime.unsubscribeHub = hub.subscribe(() => syncOwnership(runtime));
 			runtime.unsubscribeDomain = runtime.processDomain.subscribe(
 				(counters) => {
 					runtime.latestCounters = counters;
 					refreshWidget(runtime);
-					scheduleRefresh(runtime, services);
 				},
 			);
 			const loaded = await services.loadConfig(ctx.cwd, ctx.isProjectTrusted());
@@ -2285,7 +2298,7 @@ export function createHostWatchdog(
 					`pi-reflect-watchdog ${diagnostic.source}: ${diagnostic.message}`,
 					"warning",
 				);
-			syncOwnership(runtime, services);
+			syncOwnership(runtime);
 		});
 
 		pi.on("agent_start", (_event, ctx) => {

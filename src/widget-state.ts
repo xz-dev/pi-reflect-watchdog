@@ -20,6 +20,7 @@ export interface WidgetState {
 	allLoops: number;
 	allLoopLimit: number;
 	cooldownRemainingLoops?: number;
+	cooldownRemainingMs?: number;
 	/** Set while a manual reflection is queued: effective cancel key or /cancel-reflect. */
 	queuedCancelLabel?: string;
 	progress?: {
@@ -74,9 +75,19 @@ function formatProgress(
 	);
 }
 
+function formatCooldown({
+	cooldownRemainingLoops: loops,
+	cooldownRemainingMs: remainingMs,
+}: WidgetState): string {
+	if (loops === undefined) return "";
+	if (remainingMs !== undefined)
+		return ` (${loops} loops | ${formatDuration(remainingMs)} disable)`;
+	return loops > 0 ? ` (${loops} loops disable)` : "";
+}
+
 export function formatWidgetText(state: WidgetState): string {
 	return (
-		`Reflect Watchdog${state.progress === undefined ? "" : ` | ${formatProgress(state.progress)}`}${state.cooldownRemainingLoops ? ` (${state.cooldownRemainingLoops} loops disable)` : ""}` +
+		`Reflect Watchdog${state.progress === undefined ? "" : ` | ${formatProgress(state.progress)}`}${formatCooldown(state)}` +
 		` | active ${formatDuration(state.activity.elapsedMs)}/${state.activity.loops} loops` +
 		` · task ${formatDuration(state.taskElapsedMs)}/${state.taskMinutes}m` +
 		` · root ${state.rootLoops}/${state.rootLoopLimit}` +
@@ -89,7 +100,7 @@ export function formatWidgetText(state: WidgetState): string {
 
 export function formatCompactWidgetText(state: WidgetState): string {
 	return (
-		`RW${state.progress === undefined ? "" : ` | ${formatProgress(state.progress)}`}${state.cooldownRemainingLoops ? ` (${state.cooldownRemainingLoops} loops disable)` : ""}` +
+		`RW${state.progress === undefined ? "" : ` | ${formatProgress(state.progress)}`}${formatCooldown(state)}` +
 		` | a ${formatDuration(state.activity.elapsedMs)}/${state.activity.loops}` +
 		` · t ${formatDuration(state.taskElapsedMs)}/${state.taskMinutes}m` +
 		` · r ${state.rootLoops}/${state.rootLoopLimit}` +

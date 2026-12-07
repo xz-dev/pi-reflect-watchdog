@@ -131,6 +131,7 @@ class Pi {
 				{
 					type: "custom",
 					id: `fixture-custom-${++this.entrySequence}`,
+					timestamp: new Date(Date.now()).toISOString(),
 					customType,
 					data,
 				},
@@ -966,7 +967,7 @@ function branchMessage(message: any, id: string) {
 	};
 }
 
-function completedReflect(id = "reflect") {
+function completedReflect(id = "reflect", completedAt = Date.now()) {
 	const correlation = {
 		version: 1,
 		namespace: "pi-reflect-watchdog",
@@ -987,7 +988,7 @@ function completedReflect(id = "reflect") {
 			type: "custom",
 			id: `${id}-completed`,
 			parentId: null,
-			timestamp: "2026-08-30T00:00:00.000Z",
+			timestamp: new Date(completedAt).toISOString(),
 			customType: "pi-reflect-watchdog:reflection-completed",
 			data: correlation,
 		},
@@ -1360,6 +1361,48 @@ test("automatic Reflect is consumed during cooldown while manual Reflect bypasse
 		/manual bypass/,
 		"busy manual reflection submits immediately during cooldown",
 	);
+});
+
+test("a fresh threshold can trigger at 1.5 times the effective task limit after reflection", async (t) => {
+	const completedAt = Date.now();
+	let now = completedAt;
+	t.mock.method(Date, "now", () => now);
+	for (const [taskMinutes, durationMs] of [
+		[20, 1_800_000],
+		[15, 1_350_000],
+	] as const) {
+		now = completedAt;
+		const { pi, ctx, domain, privateInquiry } = install({
+			limits: { rootLoopLimit: 3, taskMinutes },
+		});
+		const history = completedReflect("timed", completedAt);
+		ctx.setBranch([...history, ordinaryLoop("before-deadline")]);
+		await pi.emit("session_start", {}, ctx);
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		now = completedAt + durationMs - 1;
+		domain.setCounters({ rootLoops: 3n });
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		await flushAsync();
+		assert.equal(
+			privateInquiry.pending,
+			undefined,
+			`taskMinutes=${taskMinutes}`,
+		);
+		assert.equal(domain.resetWrites, 1);
+		now += 1;
+		domain.setCounters({ rootLoops: 3n });
+		await flushAsync();
+		assert.equal(
+			privateInquiry.pending,
+			undefined,
+			"expiry does not replay a threshold",
+		);
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		await flushAsync();
+		assert.ok(privateInquiry.pending, `taskMinutes=${taskMinutes}`);
+		await pi.emit("session_shutdown", {}, ctx);
+	}
 });
 
 test("legacy pause hooks neither subscribe nor alter accounting or hold", async () => {
@@ -4849,13 +4892,14 @@ test("real scope replacement resets clocks/rebuilds branch; append, compaction, 
 	await pi.emit("session_shutdown", {}, ctx);
 });
 
-test("one-second display cadence stays scheduled across publications; inquiry busy clocks count without loops", async () => {
+test("display cadence continues from timed private work into cooldown without extending activity clocks", async (t) => {
 	const timers: Array<{
 		callback: () => void;
 		delay: number;
 		cancelled: boolean;
 	}> = [];
 	let now = 0;
+	t.mock.method(Date, "now", () => Date.UTC(2026, 8, 1) + now);
 	const domain = liveDomain(() => now),
 		pi = new Pi(),
 		ctx = context("cadence"),
@@ -4903,16 +4947,25 @@ test("one-second display cadence stays scheduled across publications; inquiry bu
 	assert.equal(domain.counters()?.rootLoops.value, 1n);
 	ctx.setIdle(true);
 	await pi.emit("agent_settled", {}, ctx);
-	// The cadence timer belongs to the busy window — once the private
-	// run completes, the ticker is cleared and never rescheduled.
 	driver.respond({ write: JSON.stringify(validNoIssue) });
-	for (
-		let turn = 0;
-		turn < 2000 && timers.at(-1)?.cancelled !== true;
-		turn += 1
-	)
-		await new Promise<void>((resolve) => setTimeout(resolve, 1));
-	assert.equal(timers.at(-1)?.cancelled, true);
+	assert.equal((await settleReflectionOperation(driver))?.kind, "decision");
+	assert.equal(domain.counters()?.anyBusy, false);
+	assert.match(ctx.statuses.at(-1) ?? "", /\(10 loops \| 30m0s disable\)/);
+	assert.equal(timers.length, 2);
+	assert.equal(timers[1].cancelled, false);
+
+	const counters = domain.counters();
+	const messages = pi.messages.length;
+	now = 2000;
+	timers[1].callback();
+	assert.match(ctx.statuses.at(-1) ?? "", /\(10 loops \| 29m59s disable\)/);
+	now = 1_801_000;
+	timers[2].callback();
+	assert.doesNotMatch(ctx.statuses.at(-1) ?? "", /disable/);
+	assert.equal(timers.length, 3, "expiry stops the idle ticker");
+	assert.deepEqual(domain.counters(), counters);
+	assert.equal(driver.operations.length, 1);
+	assert.equal(pi.messages.length, messages);
 	await pi.emit("session_shutdown", {}, ctx);
 });
 
@@ -5907,6 +5960,109 @@ test("Escape listener is replaced on session replacement", async () => {
 	await pi.emit("session_shutdown", {}, next);
 	assert.equal(next.terminalInputs.size, 0);
 });
+
+for (const mode of ["tui", "rpc"] as const)
+	test(`idle ${mode} cooldown refresh expires without accounting or dispatch`, async (t) => {
+		const completedAt = Date.UTC(2026, 8, 1);
+		let now = completedAt + 1_798_000;
+		let crossDeadlineAfterRead = false;
+		t.mock.method(Date, "now", () => {
+			const sample = now;
+			if (crossDeadlineAfterRead) {
+				now += 1;
+				crossDeadlineAfterRead = false;
+			}
+			return sample;
+		});
+		const timers: Array<{ callback: () => void; cancelled: boolean }> = [];
+		const ctx = context("idle-cooldown", { mode });
+		const { pi, domain, privateInquiry } = install({
+			ctx,
+			limits: { rootLoopLimit: 60 },
+			services: {
+				scheduleTimer: (_role, callback) => {
+					const timer = { callback, cancelled: false };
+					timers.push(timer);
+					return timer as any;
+				},
+				clearTimeout: (timer) => {
+					(timer as any).cancelled = true;
+				},
+			},
+		});
+		const history = completedReflect("idle", completedAt);
+		ctx.setBranch(history);
+		await pi.emit("session_start", { reason: "reload" }, ctx);
+		let redraws = 0;
+		let row = () => ctx.statuses.at(-1) ?? "";
+		if (mode === "tui") {
+			const factory = ctx.widgets.at(-1);
+			assert.ok(typeof factory === "function");
+			const text = (_color: string, value: string) => value;
+			const widget = factory(
+				{ requestRender: () => redraws++ },
+				{ fg: text, bg: text },
+			);
+			row = () => widget.render(160)[0] ?? "";
+		}
+		assert.match(row(), /\(20 loops \| 2s disable\)/);
+		assert.equal(timers.length, 1);
+
+		ctx.setBranch([ordinaryLoop("away")]);
+		await pi.emit(
+			"session_tree",
+			{ oldLeafId: "idle-completed", newLeafId: "away" },
+			ctx,
+		);
+		assert.doesNotMatch(row(), /disable/);
+		assert.equal(timers[0].cancelled, true);
+		const updates = redraws + ctx.statuses.length;
+		timers[0].callback();
+		assert.equal(
+			redraws + ctx.statuses.length,
+			updates,
+			"stale timer cannot redraw the new branch",
+		);
+		now += 1_000;
+		ctx.setBranch(history);
+		await pi.emit(
+			"session_tree",
+			{ oldLeafId: "away", newLeafId: "idle-completed" },
+			ctx,
+		);
+		assert.match(row(), /\(20 loops \| 1s disable\)/);
+		assert.equal(timers.length, 2);
+
+		const counters = domain.counters();
+		const traffic =
+			pi.entries.length + pi.messages.length + ctx.notifications.length;
+		const beforeExpiry = redraws + ctx.statuses.length;
+		now += mode === "rpc" ? 999 : 1_000;
+		crossDeadlineAfterRead = mode === "rpc";
+		timers[1].callback();
+		// If the deadline falls inside an RPC refresh, allow one final tick
+		// to publish the expired state rather than leaving `0s disable` stuck.
+		const finalTick = timers[2];
+		finalTick?.callback();
+		await flushAsync();
+		assert.ok(
+			redraws + ctx.statuses.length > beforeExpiry,
+			"idle expiry refreshes status",
+		);
+		assert.doesNotMatch(row(), /disable/);
+		assert.equal(
+			timers.length,
+			finalTick ? 3 : 2,
+			"no more idle ticks after expiry",
+		);
+		assert.deepEqual(domain.counters(), counters);
+		assert.equal(
+			pi.entries.length + pi.messages.length + ctx.notifications.length,
+			traffic,
+		);
+		assert.equal(privateInquiry.calls.length, 0);
+		await pi.emit("session_shutdown", {}, ctx);
+	});
 
 test("private setup elapsed refreshes while idle without feeding accounting or dispatch", async () => {
 	let now = 10_000;

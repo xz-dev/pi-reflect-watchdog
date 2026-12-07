@@ -617,17 +617,36 @@ theorem lookup_only_continues (attempt lookups : Nat) (nonempty : lookups ≠ 0)
 
 -- Branch-derived eligibility is checked before automatic dispatch. A report
 -- projection is not an ordinary turn; only successful ordinary loops advance it.
--- The cooldown window is a bound on ordinary loops since the last completed
--- reflection: rootLoopLimit / 3, clamped to [10, 30].
+-- The loop window includes its last ordinary loop. Time is measured from the
+-- paired completion; a missing timestamp leaves only the loop condition.
 def cooldownBound (rootLoopLimit : Nat) : Nat :=
   min (max (rootLoopLimit / 3) 10) 30
 
+def cooldownDurationMs (taskMinutes : Nat) : Nat :=
+  taskMinutes * 60_000 * 3 / 2
+
 def cooldownAllows (trigger : Trigger) (completedInquiry : Bool)
-    (rootLoopLimit ordinaryLoopsSince : Nat) : Bool :=
+    (rootLoopLimit ordinaryLoopsSince : Nat) (taskMinutes : Nat := 20)
+    (elapsedMs : Option Nat := none) : Bool :=
   if trigger = .userRequest then true
   else
     !completedInquiry ||
-      decide (ordinaryLoopsSince > cooldownBound rootLoopLimit)
+      decide (ordinaryLoopsSince > cooldownBound rootLoopLimit) ||
+      elapsedMs.any (fun elapsed => decide (elapsed ≥ cooldownDurationMs taskMinutes))
+
+-- A timed automatic cooldown ends on either bound, with different equality
+-- rules: the Nth loop is inside, but the exact deadline is outside.
+theorem cooldown_either_bound (root loops task elapsed : Nat) :
+    cooldownAllows .rootLoopLimit true root loops task (some elapsed) =
+      (decide (loops > cooldownBound root) || decide (elapsed ≥ cooldownDurationMs task)) :=
+  rfl
+
+theorem cooldown_timed_examples :
+    cooldownDurationMs 20 = 1_800_000 ∧ cooldownDurationMs 15 = 1_350_000 ∧
+    cooldownAllows .rootLoopLimit true 60 20 20 (some 1_799_999) = false ∧
+    cooldownAllows .rootLoopLimit true 60 20 20 (some 1_800_000) = true ∧
+    cooldownAllows .rootLoopLimit true 60 21 20 (some 1) = true := by
+  decide
 
 theorem cooldown_policy :
     (cooldownBound 60 = 20 ∧ cooldownBound 90 = 30 ∧
@@ -1643,10 +1662,13 @@ theorem wholeReflectionRetryIsCorrect (attempt : Nat) :
   simp [mayReplaceReflection, remainingReflectionEvidence]
 
 #print axioms wholeReflectionRetryIsCorrect
+#print axioms cooldown_either_bound
+#print axioms cooldown_timed_examples
 
 end PiReflectWatchdogLifecycle
 
 -- Executable summary exposes the modeled result without external effects.
 def main : IO Unit := do
   IO.println "whole reflection: up to three children share ten evidence calls; only the winning child may publish"
+  IO.println "automatic cooldown: the Nth eligible loop stays inside; loop N+1 or the deadline at 1.5 times the task limit releases it"
   IO.println "reflect model: confirmed-main result gate; constrained declaration without parameter prose; invalid results expose no calls; at most three result attempts, provider failures consume none and cancel only at terminal settlement, lookup-only replies continue; completion flag is idempotent; coordinator repair never notifies, child snapshots never change root loops, full/reminder scopes fence delayed completion while retaining busy contributors, unchanged-count finalized completion delivers once; abort cancels the old cycle (inquiry, pending asks, staged results) and holds dispatch until explicit user input or fresh /reflect; branch-accounting foundation requires recorded/legacy/domain-baseline policy; source-qualified markers reset main windows while role-only wakes and child-local resets preserve contributions; inherited fork history excluded and missing baselines rejected; official inquiry clocks; no counting pause or automatic latches; only fresh main/child completion decides; held/repair/outstanding controls cannot dispatch; durable result+marker gates new continuation; coalesced manual waiting slot; finalization preserves counters (automatic acceptance/cooldown consumption resets reminder budgets); lifecycle loop/shutdown laws and cooldown/replay examples; no runtime refinement or eventual-progress proof"

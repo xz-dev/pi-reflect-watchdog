@@ -105,9 +105,11 @@ export function reflectCooldownState(
 	entries: readonly SessionEntry[],
 	cooldownLoops: number,
 	countableIds?: ReadonlySet<string>,
+	timing?: { readonly nowMs: number; readonly durationMs: number },
 ): {
 	readonly skipAutomatic: boolean;
 	readonly remainingLoops: number;
+	readonly remainingMs?: number;
 } {
 	let loopsSinceReflect = 0;
 	const ordinaryAssistant = (entry: SessionEntry): boolean =>
@@ -125,12 +127,25 @@ export function reflectCooldownState(
 					source !== undefined &&
 					(watchdogInquiryAssistant(source) === completedInquiry ||
 						privateResultInquiry(source) === completedInquiry)
-				)
-					return {
+				) {
+					const state = {
 						skipAutomatic:
 							cooldownLoops > 0 && loopsSinceReflect <= cooldownLoops,
 						remainingLoops: Math.max(0, cooldownLoops - loopsSinceReflect),
 					};
+					if (
+						!state.skipAutomatic ||
+						timing === undefined ||
+						typeof entry.timestamp !== "string"
+					)
+						return state;
+					const completedAt = Date.parse(entry.timestamp);
+					if (!Number.isFinite(completedAt)) return state;
+					const remainingMs = completedAt + timing.durationMs - timing.nowMs;
+					return remainingMs > 0
+						? { ...state, remainingMs }
+						: { ...state, skipAutomatic: false };
+				}
 			}
 			continue;
 		}

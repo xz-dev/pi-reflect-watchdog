@@ -72,7 +72,7 @@ test("live state renders the exact approved example format", () => {
 	);
 });
 
-test("cooldown suffix renders only while loops remain", () => {
+test("loop-only cooldown suffix retains its legacy format", () => {
 	const state: WidgetState = {
 		activity: { active: false, elapsedMs: 0, loops: 0 },
 		taskElapsedMs: 0,
@@ -96,6 +96,31 @@ test("cooldown suffix renders only while loops remain", () => {
 		formatCompactWidgetText({ ...state, cooldownRemainingLoops: 0 }),
 		/loops disable/,
 	);
+});
+
+test("timed cooldown shows both limits, including the inclusive zero-loop boundary", () => {
+	const state: WidgetState = {
+		activity: { active: false, elapsedMs: 0, loops: 0 },
+		taskElapsedMs: 0,
+		taskMinutes: 20,
+		rootLoops: 0,
+		rootLoopLimit: 60,
+		allLoops: 0,
+		allLoopLimit: 300,
+	};
+	for (const format of [formatWidgetText, formatCompactWidgetText]) {
+		const timed = {
+			...state,
+			cooldownRemainingLoops: 4,
+			cooldownRemainingMs: 728_000,
+		};
+		assert.match(format(timed), /\(4 loops \| 12m8s disable\)/);
+		assert.match(
+			format({ ...timed, cooldownRemainingLoops: 0 }),
+			/\(0 loops \| 12m8s disable\)/,
+		);
+		assert.doesNotMatch(format(state), /disable/);
+	}
 });
 
 test("component switches to compact text before final truncation", () => {

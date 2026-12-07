@@ -590,6 +590,12 @@ test("packed private automatic reflection: assistant report, cooldown expires an
 	);
 	settled += 1; // the wake's own settlement
 	await settledAfter(rpc, settled);
+	await rpc.waitFor(
+		(event) =>
+			event.type === "extension_ui_request" &&
+			event.method === "setStatus" &&
+			/\(\d+ loops \| \d+m\d+s disable\)/.test(event.statusText ?? ""),
+	);
 	await sleep(500);
 	assert.equal(reflections().length, 1);
 	assert.match(

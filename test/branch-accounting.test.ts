@@ -153,6 +153,67 @@ test("full and reminder markers preserve separate windows, including cooldown-co
 	assert.equal(scan(session).reminder.afterEntryId, laterUser);
 });
 
+test("paired completion timestamp bounds the inclusive loop cooldown", () => {
+	const session = SessionManager.inMemory();
+	complete(session);
+	const completion = session.getBranch().at(-1);
+	assert.ok(completion);
+	const completedAt = Date.parse(completion.timestamp);
+	for (let index = 0; index < 10; index += 1) session.appendMessage(reply());
+	const at = (sinceCompletionMs: number) =>
+		reflectCooldownState(session.getBranch(), 10, undefined, {
+			durationMs: 1_800_000,
+			nowMs: completedAt + sinceCompletionMs,
+		});
+	assert.deepEqual(at(1_799_999), {
+		skipAutomatic: true,
+		remainingLoops: 0,
+		remainingMs: 1,
+	});
+	assert.equal(at(1_800_000).skipAutomatic, false);
+	session.appendMessage(reply());
+	assert.equal(at(1).skipAutomatic, false);
+});
+
+test("selecting history restores each branch's original cooldown deadline", (t) => {
+	const session = SessionManager.inMemory();
+	const start = Date.UTC(2026, 8, 1);
+	t.mock.timers.enable({ apis: ["Date"], now: start });
+	const forkPoint = session.appendMessage(reply());
+	const older = complete(session);
+	t.mock.timers.setTime(start + 600_000);
+	session.branch(forkPoint);
+	const newer = complete(session);
+	const timing = { nowMs: start + 1_800_000, durationMs: 1_800_000 };
+	assert.equal(
+		reflectCooldownState(session.getBranch(), 10, undefined, timing)
+			.remainingMs,
+		600_000,
+	);
+	session.branch(older);
+	assert.equal(
+		reflectCooldownState(session.getBranch(), 10, undefined, timing)
+			.skipAutomatic,
+		false,
+	);
+	session.branch(newer);
+	assert.equal(
+		reflectCooldownState(session.getBranch(), 10, undefined, timing)
+			.remainingMs,
+		600_000,
+	);
+
+	for (const timestamp of ["invalid", JSON.parse('{"toString":null}')]) {
+		const legacy = session
+			.getBranch()
+			.map((entry) => (entry.id === newer ? { ...entry, timestamp } : entry));
+		assert.deepEqual(reflectCooldownState(legacy, 10, undefined, timing), {
+			skipAutomatic: true,
+			remainingLoops: 10,
+		});
+	}
+});
+
 test("legacy fallback uses correlated completion, then ordinary user, then branch start", () => {
 	const session = SessionManager.inMemory();
 	const before = session.appendMessage(reply());

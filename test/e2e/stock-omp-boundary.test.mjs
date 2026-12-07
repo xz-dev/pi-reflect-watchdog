@@ -1533,6 +1533,11 @@ test("packed OMP automatically reflects once after a two-tool reply completes", 
 			),
 		30000,
 	);
+	await rpc.waitFor(
+		(event) =>
+			event.method === "setStatus" &&
+			/\(\d+ loops \| \d+m\d+s disable\)/.test(event.statusText ?? ""),
+	);
 	const inquiries = fixture.provider.requests.filter(
 		isPrivateReflectionRequest,
 	);
