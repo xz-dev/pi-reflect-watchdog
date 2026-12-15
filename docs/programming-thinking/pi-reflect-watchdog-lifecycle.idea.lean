@@ -1330,7 +1330,8 @@ theorem scoped_completion_accounting_is_correct :
 
 #print axioms scoped_completion_accounting_is_correct
 
--- Application dispatch consumes an accepted fresh snapshot, independent of local/child busyness. Historical repair is not a decision boundary.
+-- Application dispatch consumes an accepted fresh snapshot at an automatic decision boundary, independent of local/child busyness.
+-- Historical repair is not a decision boundary. Main completion only accounts; main decides at its next real ordinary turn start.
 structure FreshDecisionState where
   currentMain : Bool := true
   held : Bool := false
@@ -1374,6 +1375,46 @@ theorem child_idle_busy_and_cooldown_controls :
     (decideFresh { all := 300, cooldown := true } true).submissions = 0 := by
   decide
 
+-- Automatic decision boundaries: only a real ordinary main turn start (including the one after
+-- tools) and a fresh accepted participating-child completion may evaluate. A main completion,
+-- tick, settlement or cleanup never decides, so a final answer with no next start launches nothing
+-- and no deferred decision exists to replay later.
+inductive DecisionBoundary where
+  | mainCompletion | mainStart | childCompletion | tick | settlement | cleanup
+  deriving Repr, DecidableEq
+
+def decidesAutomatically : DecisionBoundary → Bool
+  | .mainStart | .childCompletion => true
+  | _ => false
+
+def decideAt (s : FreshDecisionState) (boundary : DecisionBoundary) : FreshDecisionState :=
+  decideFresh s (decidesAutomatically boundary)
+
+theorem only_main_start_and_child_completion_decide (s : FreshDecisionState) :
+    decideAt s .mainCompletion = s ∧ decideAt s .tick = s ∧
+    decideAt s .settlement = s ∧ decideAt s .cleanup = s ∧
+    decideAt s .mainStart = decideFresh s true ∧
+    decideAt s .childCompletion = decideFresh s true := by
+  simp [decideAt, decidesAutomatically, decideFresh]
+
+theorem final_main_answer_waits_for_a_real_start :
+    -- 60th main completion (counted) followed only by settlement: zero decisions, zero requests.
+    decideAt (decideAt { root := 60 } .mainCompletion) .settlement = { root := 60 } ∧
+    (decideAt (decideAt { root := 60 } .mainCompletion) .settlement).submissions = 0 ∧
+    (decideAt (decideAt { root := 60 } .mainCompletion) .settlement).reminderResets = 0 ∧
+    -- The real next ordinary start evaluates 60 and admits once; an overlapping start does not.
+    (decideAt { root := 60 } .mainStart).submissions = 1 ∧
+    (decideAt (decideAt { root := 60 } .mainStart) .mainStart).submissions = 1 ∧
+    (decideAt (decideAt { root := 60 } .mainStart) .mainStart).reminderResets = 1 ∧
+    -- A child completion still decides for idle or busy main, and overlap admits once.
+    (decideAt { all := 300, busy := false } .childCompletion).submissions = 1 ∧
+    (decideAt (decideAt { all := 300, busy := true } .childCompletion) .mainStart).submissions = 1 ∧
+    -- Cooldown consumes the window at the start, not at the preceding end.
+    (decideAt { root := 60, cooldown := true } .mainCompletion).reminderResets = 0 ∧
+    (decideAt { root := 60, cooldown := true } .mainStart).reminderResets = 1 ∧
+    (decideAt { root := 60, cooldown := true } .mainStart).submissions = 0 := by
+  decide
+
 -- A result and completion marker are both prerequisites for a new plugin continuation. Authority revoked before either marker never authorizes a send.
 def authorizeContinuation (current nonCancelled durableResult durableCompletion : Bool) : Bool :=
   current && nonCancelled && durableResult && durableCompletion
@@ -1402,6 +1443,8 @@ theorem runtime_fresh_dispatch_is_correct :
   ⟨fresh_guards, child_idle_busy_and_cooldown_controls, durable_handoff_gate⟩
 
 #print axioms runtime_fresh_dispatch_is_correct
+#print axioms only_main_start_and_child_completion_decide
+#print axioms final_main_answer_waits_for_a_real_start
 
 -- Top-level correctness combines local safety laws and concrete lifecycle and
 -- replay examples. It does not prove scheduling, eventual progress, or runtime refinement.
@@ -1671,4 +1714,4 @@ end PiReflectWatchdogLifecycle
 def main : IO Unit := do
   IO.println "whole reflection: up to three children share ten evidence calls; only the winning child may publish"
   IO.println "automatic cooldown: the Nth eligible loop stays inside; loop N+1 or the deadline at 1.5 times the task limit releases it"
-  IO.println "reflect model: confirmed-main result gate; constrained declaration without parameter prose; invalid results expose no calls; at most three result attempts, provider failures consume none and cancel only at terminal settlement, lookup-only replies continue; completion flag is idempotent; coordinator repair never notifies, child snapshots never change root loops, full/reminder scopes fence delayed completion while retaining busy contributors, unchanged-count finalized completion delivers once; abort cancels the old cycle (inquiry, pending asks, staged results) and holds dispatch until explicit user input or fresh /reflect; branch-accounting foundation requires recorded/legacy/domain-baseline policy; source-qualified markers reset main windows while role-only wakes and child-local resets preserve contributions; inherited fork history excluded and missing baselines rejected; official inquiry clocks; no counting pause or automatic latches; only fresh main/child completion decides; held/repair/outstanding controls cannot dispatch; durable result+marker gates new continuation; coalesced manual waiting slot; finalization preserves counters (automatic acceptance/cooldown consumption resets reminder budgets); lifecycle loop/shutdown laws and cooldown/replay examples; no runtime refinement or eventual-progress proof"
+  IO.println "reflect model: confirmed-main result gate; constrained declaration without parameter prose; invalid results expose no calls; at most three result attempts, provider failures consume none and cancel only at terminal settlement, lookup-only replies continue; completion flag is idempotent; coordinator repair never notifies, child snapshots never change root loops, full/reminder scopes fence delayed completion while retaining busy contributors, unchanged-count finalized completion delivers once; abort cancels the old cycle (inquiry, pending asks, staged results) and holds dispatch until explicit user input or fresh /reflect; branch-accounting foundation requires recorded/legacy/domain-baseline policy; source-qualified markers reset main windows while role-only wakes and child-local resets preserve contributions; inherited fork history excluded and missing baselines rejected; official inquiry clocks; no counting pause or automatic latches; only a real ordinary main start or a fresh child completion decides (main completion accounts only; a final answer without a next start launches nothing); held/repair/outstanding controls cannot dispatch; durable result+marker gates new continuation; coalesced manual waiting slot; finalization preserves counters (automatic acceptance/cooldown consumption resets reminder budgets); lifecycle loop/shutdown laws and cooldown/replay examples; no runtime refinement or eventual-progress proof"

@@ -98,6 +98,19 @@ def ordinaryProgress (state : OperationState) (threshold : Nat) : OperationState
       reminderLoops := state.history.reminderLoops + 1
       ordinaryLoops := state.history.ordinaryLoops + 1 } }
 
+-- A main completion only accounts: it never evaluates, grants a token, admits or stores a decision.
+def mainCompletion (state : OperationState) : OperationState :=
+  { state with
+    freshCrossing := false
+    history := { state.history with
+      reminderLoops := state.history.reminderLoops + 1
+      ordinaryLoops := state.history.ordinaryLoops + 1 } }
+
+-- A real ordinary main turn start evaluates the current accepted count and adds no loop.
+def mainStartCrossing (state : OperationState) (threshold : Nat) : OperationState :=
+  { state with
+    freshCrossing := decide (state.active = false ∧ threshold ≤ state.history.reminderLoops) }
+
 -- All four effect kinds require live, uncancelled authority for this exact abstract operation.
 -- Publication is one abstract effect; file validity and durable-record ordering remain pending integration obligations.
 def mayEffect (state : OperationState) (operation : Nat) : Prop :=
@@ -161,9 +174,12 @@ theorem host_delivery_contract (s : OperationState) (op : Nat) (live : mayEffect
     simp [mayEffect]
   simp [feedbackDelivery, live, spent]
 
--- Only these events are permitted. An ordinary event evaluates and consumes admission immediately; there is no drop-triggered replacement.
+-- Only these events are permitted. A participating-child completion and a real main start evaluate and
+-- consume admission immediately; a main completion only accounts. There is no drop-triggered replacement.
 inductive Event where
-  | ordinaryTurn
+  | mainCompletion
+  | mainStart
+  | childCompletion
   | tryAdmission
   | revoked (reason : Revocation)
   | effect (operation : Nat) (kind : Effect)
@@ -171,7 +187,9 @@ inductive Event where
   deriving Repr, DecidableEq
 
 def step (threshold : Nat) (state : OperationState) : Event → OperationState
-  | .ordinaryTurn => admitInquiry (ordinaryProgress state threshold)
+  | .mainCompletion => mainCompletion state
+  | .mainStart => admitInquiry (mainStartCrossing state threshold)
+  | .childCompletion => admitInquiry (ordinaryProgress state threshold)
   | .tryAdmission => admitInquiry state
   | .revoked reason => revoke state reason
   | .effect operation kind => performEffect state operation kind
@@ -182,7 +200,7 @@ def run (threshold : Nat) (state : OperationState) : List Event → OperationSta
   | event :: rest => run threshold (step threshold state event) rest
 
 def noOrdinaryTurn : Event → Prop
-  | .ordinaryTurn => False
+  | .mainCompletion | .mainStart | .childCompletion => False
   | _ => True
 
 def cancelledFence (state : OperationState) : Prop :=
@@ -266,7 +284,7 @@ theorem pending_step (threshold : Nat) (state : OperationState) (event : Event)
       (step threshold state event).history.childLaunches = state.history.childLaunches) := by
   rcases pending with ⟨⟨ha, hc, hf⟩, hactive⟩
   cases event <;>
-    simp_all [step, admitInquiry, ordinaryProgress, performEffect, mayEffect,
+    simp_all [step, admitInquiry, ordinaryProgress, mainCompletion, mainStartCrossing, performEffect, mayEffect,
       settleCancelled, revoke, pendingCancellation, cancelledFence, drained]
   split <;> simp_all
 
@@ -357,9 +375,55 @@ theorem process_is_correct (gates : Gates) (threshold : Nat) (state : OperationS
 -- Concrete initial examples reject the reviewer's duplicate/stale-only relaunch witnesses without excluding valid first admission.
 def seed : OperationState := {}
 
-example : (step 1 seed .ordinaryTurn).history.childLaunches = 1 := by decide
+example : (step 1 seed .childCompletion).history.childLaunches = 1 := by decide
 example : (admitInquiry (admitInquiry (ordinaryProgress seed 1))).history.childLaunches = 1 := by decide
-example : (admitInquiry (settleCancelled (revoke (step 1 seed .ordinaryTurn) .inputQueued) 1)).history.childLaunches = 1 := by decide
+example : (admitInquiry (settleCancelled (revoke (step 1 seed .childCompletion) .inputQueued) 1)).history.childLaunches = 1 := by decide
+
+-- Main completion alone cannot admit; the real next main start can; child completion still can.
+theorem main_completion_never_admits (threshold : Nat) (state : OperationState) :
+    (step threshold state .mainCompletion).history.childLaunches = state.history.childLaunches ∧
+    (step threshold state .mainCompletion).active = state.active ∧
+    (step threshold state .mainCompletion).authority = state.authority ∧
+    (step threshold state .mainCompletion).freshCrossing = false := by
+  simp [step, mainCompletion]
+
+theorem final_answers_without_start_launch_nothing (threshold n : Nat) (state : OperationState) :
+    (run threshold state (List.replicate n .mainCompletion)).history.childLaunches =
+      state.history.childLaunches ∧
+    (run threshold state (List.replicate n .mainCompletion)).history.feedbackRequests =
+      state.history.feedbackRequests := by
+  induction n generalizing state with
+  | zero => simp [run]
+  | succ n ih =>
+    simp only [List.replicate_succ, run]
+    obtain ⟨launches, requests⟩ := ih (step threshold state .mainCompletion)
+    exact ⟨launches.trans (by simp [step, mainCompletion]),
+      requests.trans (by simp [step, mainCompletion])⟩
+
+theorem two_boundaries_examples :
+    (run 60 { history := { reminderLoops := 59 } } [.mainCompletion]).history.childLaunches = 0 ∧
+    (run 60 { history := { reminderLoops := 59 } } [.mainCompletion]).history.reminderLoops = 60 ∧
+    (run 60 { history := { reminderLoops := 59 } } [.mainCompletion, .mainStart]).history.childLaunches = 1 ∧
+    (run 60 { history := { reminderLoops := 59 } } [.mainCompletion, .mainStart]).history.reminderLoops = 0 ∧
+    (run 1 seed [.mainCompletion, .mainStart, .mainStart]).history.childLaunches = 1 ∧
+    (run 1 seed [.childCompletion]).history.childLaunches = 1 ∧
+    (run 1 seed [.childCompletion, .mainStart]).history.childLaunches = 1 ∧
+    (run 1 seed [.mainStart]).history.childLaunches = 0 := by
+  decide
+
+-- Result delivery stays independent of both boundaries: a live durable result is delivered by host
+-- rules (host_delivery_contract) whatever boundary admitted it, and publication needs no further start.
+theorem delivery_is_boundary_independent (s : OperationState) (op : Nat) (live : mayEffect s op) :
+    feedbackDelivery .pi false true s op = some .triggerOne ∧
+    feedbackDelivery .omp true true s op = some .followUp ∧
+    feedbackDelivery .pi true true s op = some .steer :=
+  ⟨(host_delivery_contract s op live).2.2.1 .pi, (host_delivery_contract s op live).1,
+    (host_delivery_contract s op live).2.1⟩
+
+#print axioms main_completion_never_admits
+#print axioms final_answers_without_start_launch_nothing
+#print axioms two_boundaries_examples
+#print axioms delivery_is_boundary_independent
 
 end PrivateReflectionReadiness
 
@@ -371,4 +435,5 @@ def main : IO Unit := do
   IO.println s!"Cutover: {repr (PrivateReflectionReadiness.decideCutover PrivateReflectionReadiness.currentEvidence)}"
   IO.println "Proved: guarded admission; stale-only traces preserve all effect/accounting history; revoked effects are inert; cooperative cancellation acknowledgement reaches drained."
   IO.println "Durable authorized result: busy Pi steers; busy OMP follows up; idle triggers once. Publication consumes authority."
+  IO.println "Automatic boundaries: main completion only accounts; a real ordinary main start or a fresh child completion may admit once; final answers without a start launch nothing."
   IO.println "SDK/transport refinement and remaining integration obligations are not modeled."
