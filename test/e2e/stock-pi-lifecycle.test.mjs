@@ -7,6 +7,7 @@ import {
 	modelConfig,
 	privateReflectionPlan,
 	startFakeProvider,
+	toolCallResponse,
 } from "../../scripts/e2e/fake-provider.mjs";
 import {
 	assertSingleWatchdogCommand,
@@ -17,7 +18,10 @@ import {
 	writeJson,
 } from "../../scripts/e2e/harness.mjs";
 
-async function setup(t, { taskMinutes = 30, ...providerOptions } = {}) {
+async function setup(
+	t,
+	{ taskMinutes = 30, config = {}, ...providerOptions } = {},
+) {
 	const resources = await createTestResources(
 		t,
 		"pi-reflect-watchdog-lifecycle-",
@@ -30,6 +34,7 @@ async function setup(t, { taskMinutes = 30, ...providerOptions } = {}) {
 	});
 	await writeJson(path.join(isolated.agentDir, "pi-reflect-watchdog.json"), {
 		taskMinutes,
+		...config,
 	});
 	const provider = await startFakeProvider(providerOptions);
 	resources.add(() => provider.close());
@@ -76,9 +81,43 @@ test("a real stock Pi model turn completes and settles through the loopback prov
 	await rpc.close();
 });
 
-// Automatic evaluation happens at fresh valid turn completion (turn-end
-// reflection spec); the private child is the reflection request.
-test("the real one-minute task limit reflects once at the first completion past it", {
+// A final main reply only accounts. With no next ordinary turn, nothing is judged
+// and no private or parent request is sent.
+test("a final main reply reaching the limit sends no private or parent request", {
+	timeout: 60_000,
+}, async (t) => {
+	const { rpc, provider } = await setup(t, {
+		config: { rootLoopLimit: 1 },
+		responsePlan: privateReflectionPlan(
+			{
+				type: "NO_ISSUE",
+				reason: "unused",
+				done: "checked",
+				current_step: "finish",
+				next_step: "stop",
+			},
+			() => ({ delay: 20, chunks: [{ content: "final answer" }] }),
+		),
+	});
+	const response = await rpc.request({
+		type: "prompt",
+		message: "Answer once and stop.",
+	});
+	assert.equal(response.success, true);
+	await rpc.waitFor((message) => message.type === "agent_settled", 25_000);
+	await new Promise((resolve) => setTimeout(resolve, 3_000));
+	assert.equal(
+		provider.requests.filter(isPrivateReflectionRequest).length,
+		0,
+		"no private inquiry after the final reply",
+	);
+	assert.equal(provider.requests.length, 1, "no parent request either");
+	const state = await rpc.request({ type: "get_state" });
+	assert.equal(state.success, true);
+	await rpc.close();
+});
+
+test("the real one-minute task limit reflects once at the next real turn after tools", {
 	timeout: 120_000,
 }, async (t) => {
 	const { rpc, provider } = await setup(t, {
@@ -94,9 +133,14 @@ test("the real one-minute task limit reflects once at the first completion past 
 			(_request, requestIndex) =>
 				requestIndex === 0
 					? {
+							// A slow tool reply crosses the limit; its tool result drives
+							// the next real ordinary turn without user input.
+							...toolCallResponse(
+								[{ name: "read", args: { path: "missing-fixture.txt" } }],
+								"timing",
+							),
 							delay: 66_000,
 							halfway: 30_000,
-							chunks: [{ content: "working " }, { content: "done" }],
 						}
 					: { delay: 20, chunks: [{ content: "post-threshold completion" }] },
 		),
@@ -107,6 +151,8 @@ test("the real one-minute task limit reflects once at the first completion past 
 				isPrivateReflectionRequest(request) &&
 				request.body.messages.at(-1)?.role !== "tool",
 		);
+	const ordinary = () =>
+		provider.requests.filter((request) => !isPrivateReflectionRequest(request));
 	const start = performance.now();
 	const response = await rpc.request({
 		type: "prompt",
@@ -124,11 +170,12 @@ test("the real one-minute task limit reflects once at the first completion past 
 		await new Promise((resolve) => setTimeout(resolve, 100));
 	assert.equal(attempts().length, 1, "reflection request is dispatched");
 	const main = provider.requests[0];
-	assert.ok(main.finishedAt, "main turn completed");
+	assert.ok(main.finishedAt, "main tool turn completed");
 	assert.ok(
 		attempts()[0].startedAt >= main.finishedAt,
-		"evaluation waits for the completed turn",
+		"evaluation waits for the next turn after the completed tool batch",
 	);
+	assert.ok(ordinary().length >= 2, "a real next ordinary turn started");
 	assert.ok(
 		attempts()[0].startedAt - start < 75_000,
 		`reflection was late at ${attempts()[0].startedAt - start}ms`,

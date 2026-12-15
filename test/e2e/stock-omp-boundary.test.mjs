@@ -1463,7 +1463,7 @@ test("OMP SDK runs a detached anchored child without redirecting the live parent
 	);
 });
 
-test("packed OMP automatically reflects once after a two-tool reply completes", {
+test("packed OMP automatically reflects once at the next turn after a two-tool reply", {
 	skip: requiresOmp,
 }, async (t) => {
 	const fixture = await setup(t, ({ request, requestIndex }) => {
@@ -1541,7 +1541,18 @@ test("packed OMP automatically reflects once after a two-tool reply completes", 
 	const inquiries = fixture.provider.requests.filter(
 		isPrivateReflectionRequest,
 	);
+	const ordinary = fixture.provider.requests.filter(
+		(request) => !isPrivateReflectionRequest(request),
+	);
 	assert.equal(inquiries.length, 1);
+	assert.ok(
+		ordinary.length >= 2,
+		"the completed tool batch starts a real next ordinary turn",
+	);
+	assert.ok(
+		inquiries[0].startedAt >= ordinary[0].finishedAt,
+		"the tool-batch completion only accounts",
+	);
 	assert.match(
 		requestText(inquiries[0]),
 		/Trigger source\(s\): ROOT_LOOP_LIMIT/,
@@ -1656,6 +1667,17 @@ test("packed OMP authenticated peer crosses only the all-loop limit and wakes id
 	assert.match(text, /MAIN-ANCHOR/);
 	assert.doesNotMatch(text, /PEER-ONLY-CONTENT/);
 	assert.equal(main.provider.requests.length, 3);
+	const ordinaryBeforeInquiry = main.provider.requests.filter(
+		(request) =>
+			!isPrivateReflectionRequest(request) &&
+			request.startedAt <= privateRequests[0].startedAt,
+	);
+	assert.equal(
+		ordinaryBeforeInquiry.length,
+		1,
+		"the peer completion admits while main stays idle",
+	);
+	assert.match(requestText(ordinaryBeforeInquiry[0]), /MAIN-ANCHOR/);
 });
 
 test("packed OMP overlapping peer activity counts once and private-only work contributes time without loops", {
@@ -1829,23 +1851,50 @@ test("packed OMP overlapping peer activity counts once and private-only work con
 test("packed OMP native abort holds automatic reflection across synthetic input until fresh RPC input", {
 	skip: requiresOmp,
 }, async (t) => {
-	const fixture = await setup(t, ({ requestIndex, request }) =>
-		isPrivateReflectionRequest(request)
-			? reflectionResponse(
-					{
-						type: "NO_ISSUE",
-						reason: "fresh cycle",
-						done: "checked",
-						current_step: "read",
-						next_step: "continue",
-					},
-					request,
-				)
-			: {
-					delay: requestIndex === 0 ? 20000 : 25,
-					chunks: [{ content: "working " }, { content: "done" }],
+	const fixture = await setup(t, ({ requestIndex, request }) => {
+		if (isPrivateReflectionRequest(request))
+			return reflectionResponse(
+				{
+					type: "NO_ISSUE",
+					reason: "fresh cycle",
+					done: "checked",
+					current_step: "read",
+					next_step: "continue",
 				},
-	);
+				request,
+			);
+		if (requestIndex === 0)
+			return {
+				delay: 20000,
+				chunks: [{ content: "working " }, { content: "done" }],
+			};
+		// Fresh RPC input releases the hold and resets the cycle. The limit is
+		// counted when that tool batch ends; the tool result's next turn_start
+		// decides. The synthetic replay is a final answer, so it sends nothing.
+		const messages = request.body.messages ?? [];
+		let userAt = -1;
+		for (let index = messages.length - 1; index >= 0; index -= 1) {
+			if (messages[index]?.role === "user") {
+				userAt = index;
+				break;
+			}
+		}
+		const userText = requestText({
+			body: { messages: userAt >= 0 ? [messages[userAt]] : [] },
+		});
+		const followedUp = messages
+			.slice(userAt + 1)
+			.some((message) => message.role === "tool");
+		if (userText.includes("FRESH-EXPLICIT") && !followedUp)
+			return toolCallResponse(
+				[{ name: "fixture_mark", args: { delay: 30 } }],
+				"fresh-hold",
+			);
+		return {
+			delay: 25,
+			chunks: [{ content: "working " }, { content: "done" }],
+		};
+	});
 	fixture.env.OMP_FIXTURE_ABORT_REPLAY = "1";
 	await writeFile(
 		path.join(fixture.env.PI_CODING_AGENT_DIR, "pi-reflect-watchdog.json"),
@@ -1855,8 +1904,12 @@ test("packed OMP native abort holds automatic reflection across synthetic input 
 	const rpc = startRpc(
 		fixture,
 		[
-			"-e",
-			fileURLToPath(new URL("./omp-reflection-trace.mjs", import.meta.url)),
+			"--tools",
+			"fixture_mark",
+			...["omp-lifecycle-trace", "omp-reflection-trace"].flatMap((name) => [
+				"-e",
+				fileURLToPath(new URL(`./${name}.mjs`, import.meta.url)),
+			]),
 		],
 		true,
 	);
@@ -1888,6 +1941,11 @@ test("packed OMP native abort holds automatic reflection across synthetic input 
 	);
 	assert.equal(fixture.provider.requests.length, 2);
 	assert.match(requestText(fixture.provider.requests[1]), /SYNTHETIC-REPLAY/);
+	assert.equal(
+		fixture.provider.requests.filter(isPrivateReflectionRequest).length,
+		0,
+		"synthetic final answer accounts under the hold and sends no inquiry",
+	);
 	await cmd("prompt", { message: "FRESH-EXPLICIT" });
 	await rpc.waitFor(
 		(e) =>

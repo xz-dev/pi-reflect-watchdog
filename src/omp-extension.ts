@@ -159,6 +159,13 @@ const ompHost: WatchdogHost = {
 			};
 			check();
 		});
+		// Same main decision boundary as Pi: a real ordinary turn start. Idle
+		// probes and turn_end completions only account; they never stand in.
+		host.on("turn_start", (_event, ctx) =>
+			effects.startTurn(
+				ctx as unknown as Parameters<typeof effects.startTurn>[0],
+			),
+		);
 		host.on("turn_end", async (event, ctx) => {
 			const sharedContext = ctx as unknown as Parameters<
 				typeof effects.completeTurn

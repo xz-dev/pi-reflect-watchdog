@@ -93,6 +93,9 @@ const piHost: WatchdogHost = {
 		pi.on("before_agent_start", (event, ctx) => {
 			if (event.messageType === "user") effects.onUserPrompt(ctx);
 		});
+		// Main-originated automatic reflection is decided only here, at a real
+		// ordinary turn start (including the one after a tool batch).
+		pi.on("turn_start", (_event, ctx) => effects.startTurn(ctx));
 		pi.on("turn_end", async (event, ctx) => {
 			if (!effects.isCurrent(ctx) || !isAgentLoopMessage(event.message)) return;
 			const branch = ctx.sessionManager.getBranch();

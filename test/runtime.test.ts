@@ -915,7 +915,10 @@ async function reflectionHandoff(
 	} else {
 		ctx.setIdle(false);
 		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_start", {}, ctx);
 		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		// The real next ordinary turn is the main decision boundary.
+		await pi.emit("turn_start", {}, ctx);
 	}
 	await awaitReflectionOperation(driver);
 	await settleReflectionOperation(driver);
@@ -1010,7 +1013,12 @@ const validCorrection = reflectionArguments({
 });
 
 /** Resolve the pending private reflection with a validated decision. */
-/** Emit a counted ordinary turn and wait for the private reflection to park. */
+/**
+ * Emit a counted ordinary main turn followed by the real next ordinary
+ * turn_start (as after a tool batch or a queued follow-up), and wait for the
+ * private reflection to park. Main completion alone only accounts; the
+ * automatic decision belongs to that next start.
+ */
 async function triggerAutoReflection(
 	pi: Pi,
 	ctx: ReturnType<typeof context>,
@@ -1019,9 +1027,11 @@ async function triggerAutoReflection(
 ) {
 	ctx.setIdle(false);
 	await pi.emit("agent_start", {}, ctx);
+	await pi.emit("turn_start", {}, ctx);
 	// The fixture appends the turn entry itself when messageEntryId is unset,
 	// then fills the ids the production handler needs for completeTurn.
 	await pi.emit("turn_end", turnEnd(options.stopReason ?? "stop"), ctx);
+	await pi.emit("turn_start", {}, ctx);
 	ctx.setIdle(true);
 	await pi.emit("agent_settled", {}, ctx);
 	return pendingReflection(privateInquiry);
@@ -1342,11 +1352,24 @@ test("automatic Reflect is consumed during cooldown while manual Reflect bypasse
 	await pi.emit("turn_end", turnEnd("stop"), ctx);
 	await flushAsync();
 	assert.equal(
+		domain.resetWrites,
+		0,
+		"main completion only accounts: no cooldown decision or reminder reset",
+	);
+	assert.equal(
+		ctx.notifications.filter(
+			(message) => message === "Reflect skipped during cooldown.",
+		).length,
+		0,
+	);
+	await pi.emit("turn_start", {}, ctx);
+	await flushAsync();
+	assert.equal(
 		privateInquiry.pending,
 		undefined,
 		"cooldown consumes the automatic threshold without a child",
 	);
-	assert.equal(domain.resetWrites, 1);
+	assert.equal(domain.resetWrites, 1, "reset happens at the start");
 	assert.equal(
 		ctx.notifications.filter(
 			(message) => message === "Reflect skipped during cooldown.",
@@ -1384,6 +1407,9 @@ test("a fresh threshold can trigger at 1.5 times the effective task limit after 
 		domain.setCounters({ rootLoops: 3n });
 		await pi.emit("turn_end", turnEnd("stop"), ctx);
 		await flushAsync();
+		assert.equal(domain.resetWrites, 0, "main completion only accounts");
+		await pi.emit("turn_start", {}, ctx);
+		await flushAsync();
 		assert.equal(
 			privateInquiry.pending,
 			undefined,
@@ -1399,6 +1425,13 @@ test("a fresh threshold can trigger at 1.5 times the effective task limit after 
 			"expiry does not replay a threshold",
 		);
 		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		await flushAsync();
+		assert.equal(
+			privateInquiry.pending,
+			undefined,
+			"expired cooldown still waits for a real main start",
+		);
+		await pi.emit("turn_start", {}, ctx);
 		await flushAsync();
 		assert.ok(privateInquiry.pending, `taskMinutes=${taskMinutes}`);
 		await pi.emit("session_shutdown", {}, ctx);
@@ -2230,6 +2263,410 @@ test("cross-process child threshold queues reflection while the child stays busy
 	);
 });
 
+const SKIPPED = "Reflect skipped during cooldown.";
+
+test("a final main answer at 60 makes zero automatic judgments through settlement", async (t) => {
+	let now = Date.now();
+	t.mock.method(Date, "now", () => now);
+	const ctx = context("root", { mode: "tui" });
+	const privateInquiry = new ControllerOutcomeStub();
+	const { pi, domain } = install({
+		ctx,
+		privateInquiry,
+		limits: { rootLoopLimit: 60, allLoopLimit: 1000, taskMinutes: 60 },
+	});
+	// An active cooldown makes every judgment observable: a judgment over a
+	// limit records a skip notice and consumes the reminder window.
+	ctx.setBranch([...completedReflect("cool", now), ordinaryLoop("before")]);
+	await pi.emit("session_start", {}, ctx);
+	domain.setCounters({ rootLoops: 59n });
+	ctx.setIdle(false);
+	await pi.emit("agent_start", {}, ctx);
+	await pi.emit("turn_start", {}, ctx);
+	assert.equal(domain.resetWrites, 0, "59 is below the limit");
+	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	assert.equal(domain.counters().rootLoops.value, 60n, "60th loop counts");
+	ctx.setIdle(true);
+	await pi.emit("agent_end", {}, ctx);
+	await pi.emit("agent_settled", {}, ctx);
+	await pi.emit("agent_settled", {}, ctx);
+	now += 3_600_000;
+	domain.setCounters({ taskMs: 3_600_000n });
+	await pi.emit("session_compact", {}, ctx);
+	await flushAsync();
+	assert.equal(domain.resetWrites, 0, "no judgment consumed the window");
+	assert.equal(
+		ctx.notifications.filter((message) => message === SKIPPED).length,
+		0,
+		"no cooldown judgment ran at completion, settlement or ticks",
+	);
+	assert.equal(domain.counters().rootLoops.value, 60n, "counted only once");
+	assert.equal(privateInquiry.calls.length, 0);
+});
+
+test("a final main answer at 60 sends zero private or parent requests", async (t) => {
+	let now = Date.now();
+	t.mock.method(Date, "now", () => now);
+	const privateInquiry = new ControllerOutcomeStub();
+	const { pi, ctx, domain } = install({
+		privateInquiry,
+		limits: { rootLoopLimit: 60, allLoopLimit: 1000, taskMinutes: 1 },
+	});
+	await pi.emit("session_start", {}, ctx);
+	seedAnchor(ctx);
+	domain.setCounters({ rootLoops: 58n });
+	ctx.setIdle(false);
+	await pi.emit("agent_start", {}, ctx);
+	await pi.emit("turn_start", {}, ctx);
+	assert.equal(domain.counters().rootLoops.value, 59n, "anchor reply counted");
+	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	assert.equal(domain.counters().rootLoops.value, 60n);
+	ctx.setIdle(true);
+	await pi.emit("agent_settled", {}, ctx);
+	now += 600_000;
+	domain.setCounters({ taskMs: 600_000n });
+	await pi.emit("session_compact", {}, ctx);
+	await pi.emit("agent_settled", {}, ctx);
+	for (let turn = 0; turn < 20; turn += 1) await flushAsync();
+	assert.equal(privateInquiry.calls.length, 0, "no private inquiry");
+	assert.equal(privateInquiry.runtimeCreations, 0, "no private runtime");
+	assert.deepEqual(pi.messages, [], "no parent request or continuation");
+	assert.equal(domain.resetWrites, 0);
+});
+
+test("a tool-driven next main start evaluates 60 and launches exactly once", async () => {
+	const privateInquiry = new ControllerOutcomeStub();
+	const { pi, ctx, domain } = install({
+		privateInquiry,
+		limits: { rootLoopLimit: 60, allLoopLimit: 1000 },
+	});
+	await pi.emit("session_start", {}, ctx);
+	seedAnchor(ctx);
+	domain.setCounters({ rootLoops: 58n });
+	ctx.setIdle(false);
+	await pi.emit("agent_start", {}, ctx);
+	await pi.emit("turn_start", {}, ctx);
+	const toolReply = turnEnd("toolUse", {
+		content: [{ type: "toolCall", id: "t", name: "read", arguments: {} }],
+	}).message;
+	ctx.setBranch([
+		...ctx.sessionManager.getBranch(),
+		branchMessage(toolReply, "tool-reply"),
+		branchMessage(
+			{ role: "toolResult", toolCallId: "t", content: [] },
+			"tool-result",
+		),
+	]);
+	await pi.emit(
+		"turn_end",
+		{
+			message: toolReply,
+			messageEntryId: "tool-reply",
+			toolResultEntryIds: ["tool-result"],
+		},
+		ctx,
+	);
+	await flushAsync();
+	assert.equal(domain.counters().rootLoops.value, 60n);
+	assert.equal(
+		privateInquiry.calls.length,
+		0,
+		"tool batch completion accounts",
+	);
+	assert.equal(domain.resetWrites, 0);
+	await pi.emit("turn_start", {}, ctx);
+	const call = await pendingReflection(privateInquiry);
+	assert.match(call.prompt, /Trigger source\(s\): ROOT_LOOP_LIMIT\n/);
+	assert.match(call.prompt, /root=60\/60;/, "uses the closed batch, not 59/61");
+	assert.equal(domain.resetWrites, 1);
+	await pi.emit("turn_start", {}, ctx);
+	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	domain.setCounters({ rootLoops: 70n });
+	await pi.emit("turn_start", {}, ctx);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 1, "one outstanding inquiry");
+	assert.equal(domain.resetWrites, 1, "window consumed once");
+	await pi.emit("session_shutdown", {}, ctx);
+});
+
+test("accepted child completion triggers for idle main; child starts, private turns and replays never do", async () => {
+	const privateInquiry = new ControllerOutcomeStub();
+	const hub = createObservableAgentHub();
+	const domain = new FakeDomain();
+	const limits = { allLoopLimit: 2, rootLoopLimit: 60 };
+	const root = install({
+		hub,
+		domain,
+		privateInquiry,
+		ctx: context("root", { hasUI: true }),
+		limits,
+	});
+	const child = install({
+		hub,
+		domain,
+		ctx: context("child", { hasUI: false }),
+		limits,
+	});
+	await root.pi.emit("session_start", {}, root.ctx);
+	await child.pi.emit("session_start", {}, child.ctx);
+	seedAnchor(root.ctx);
+	domain.setCounters({ allLoops: 5n });
+	child.ctx.setIdle(false);
+	await child.pi.emit("agent_start", {}, child.ctx);
+	await child.pi.emit("turn_start", {}, child.ctx);
+	await child.pi.emit("turn_start", {}, child.ctx);
+	await child.pi.emit(
+		"turn_end",
+		turnEnd("stop", {
+			details: {
+				piInquiry: {
+					version: 1,
+					namespace: "pi-continue-watchdog",
+					inquiryId: "other",
+					attempt: 1,
+				},
+			},
+		}),
+		child.ctx,
+	);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 0, "starts/private turns: zero");
+	assert.equal(domain.resetWrites, 0);
+	// Idle main: no root agent_start or turn_start precedes the child trigger.
+	await child.pi.emit("turn_end", turnEnd("stop"), child.ctx);
+	const call = await pendingReflection(privateInquiry);
+	assert.match(call.prompt, /ALL_LOOP_LIMIT/);
+	assert.equal(domain.resetWrites, 1);
+	const childEntry = child.ctx.sessionManager.getBranch().at(-1)?.id;
+	// An overlapping main start observes the reserved slot.
+	root.ctx.setIdle(false);
+	await root.pi.emit("agent_start", {}, root.ctx);
+	await root.pi.emit("turn_start", {}, root.ctx);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 1, "at most one admission");
+	assert.equal(domain.resetWrites, 1, "window consumed once");
+	call.resolve({ kind: "cancelled", sessionId: "fake-child" });
+	await flushAsync();
+	// Replayed/duplicate child completion after cleanup launches nothing.
+	domain.setCounters({ allLoops: 5n });
+	await child.pi.handlers.get("turn_end")?.(
+		{
+			message: turnEnd("stop").message,
+			messageEntryId: childEntry,
+			toolResultEntryIds: [],
+		},
+		child.ctx,
+	);
+	root.ctx.setIdle(true);
+	await root.pi.emit("agent_settled", {}, root.ctx);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 1, "no replay or self-trigger");
+	// An obsolete main attachment's start cannot decide either.
+	await root.pi.emit("session_shutdown", {}, root.ctx);
+	await root.pi.emit("turn_start", {}, root.ctx);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 1);
+});
+
+test("authenticated remote child completion triggers for an idle main", async () => {
+	const privateInquiry = new ControllerOutcomeStub();
+	const { pi, ctx, domain } = install({
+		privateInquiry,
+		limits: { allLoopLimit: 1, rootLoopLimit: 60 },
+	});
+	await pi.emit("session_start", {}, ctx);
+	seedAnchor(ctx);
+	domain.setRemoteBusy(true);
+	domain.remoteCompletion();
+	const call = await pendingReflection(privateInquiry);
+	assert.match(call.prompt, /ALL_LOOP_LIMIT/);
+	assert.equal(ctx.isIdle(), true, "main stayed idle");
+	assert.equal(domain.resetWrites, 1);
+});
+
+test("main start uses current counters across time, input, hold, cooldown and outstanding work", async (t) => {
+	// Time crosses during a running turn: neither the tick nor turn_end decides.
+	{
+		const { pi, ctx, domain, privateInquiry } = install({
+			limits: { rootLoopLimit: 100, allLoopLimit: 100, taskMinutes: 1 },
+		});
+		await pi.emit("session_start", {}, ctx);
+		seedAnchor(ctx);
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_start", {}, ctx);
+		domain.setCounters({ taskMs: 61_000n });
+		await pi.emit("session_compact", {}, ctx);
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		await flushAsync();
+		assert.equal(privateInquiry.calls.length, 0, "tick and end never decide");
+		assert.equal(domain.resetWrites, 0);
+		await pi.emit("turn_start", {}, ctx);
+		const call = await pendingReflection(privateInquiry);
+		assert.match(call.prompt, /Trigger source\(s\): TASK_TIME_LIMIT\n/);
+		await pi.emit("session_shutdown", {}, ctx);
+	}
+	// Explicit input resets before the next start, also during its refresh.
+	for (const during of [false, true]) {
+		const { pi, ctx, domain, privateInquiry } = install({
+			limits: { rootLoopLimit: 1, allLoopLimit: 100 },
+		});
+		await pi.emit("session_start", {}, ctx);
+		seedAnchor(ctx);
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_start", {}, ctx);
+		const call = await pendingReflection(privateInquiry);
+		call.resolve({ kind: "cancelled", sessionId: "fake-child" });
+		await flushAsync();
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		domain.setCounters({ rootLoops: 3n });
+		if (during) {
+			const refresh = domain.refreshBranch.bind(domain);
+			let armed = true;
+			domain.refreshBranch = async (instance: object) => {
+				if (armed) {
+					armed = false;
+					await pi.emit("input", { source: "rpc", text: "steer" }, ctx);
+				}
+				return refresh(instance);
+			};
+		} else await pi.emit("input", { source: "rpc", text: "new task" }, ctx);
+		const resets = domain.resetWrites;
+		await pi.emit("turn_start", {}, ctx);
+		await flushAsync();
+		assert.equal(privateInquiry.calls.length, 1, "old cycle cannot launch");
+		assert.equal(domain.resetWrites, resets, "no judgment of the old cycle");
+		assert.equal(domain.counters().rootLoops.value, 0n);
+		await pi.emit("session_shutdown", {}, ctx);
+	}
+	// Abort hold: a start observing a limit neither launches nor resets.
+	{
+		const privateInquiry = new ControllerOutcomeStub();
+		const { pi, ctx, domain } = install({
+			privateInquiry,
+			limits: { rootLoopLimit: 1, allLoopLimit: 100 },
+		});
+		ctx.setBranch([ordinaryLoop("before")]);
+		await pi.emit("session_start", {}, ctx);
+		const call = await triggerAutoReflection(pi, ctx, privateInquiry);
+		await abortSettledRun(
+			pi,
+			ctx,
+			ctx.sessionManager.getBranch(),
+			assistant("tail").message,
+		);
+		call.resolve({ kind: "cancelled", sessionId: "fake-child" });
+		await flushAsync();
+		const resets = domain.resetWrites;
+		domain.setCounters({ rootLoops: 5n });
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_start", {}, ctx);
+		await flushAsync();
+		assert.equal(privateInquiry.calls.length, 1, "hold blocks the start");
+		assert.equal(domain.resetWrites, resets);
+		await pi.emit("session_shutdown", {}, ctx);
+	}
+	// Cooldown at N blocks, N+1 admits (root limit 30 → 10-loop budget).
+	{
+		const now = Date.now();
+		t.mock.method(Date, "now", () => now);
+		const ctx = context("root", { mode: "tui" });
+		const { pi, domain, privateInquiry } = install({
+			ctx,
+			limits: { rootLoopLimit: 30, allLoopLimit: 1000, taskMinutes: 20 },
+		});
+		const loops = Array.from({ length: 9 }, (_, index) =>
+			ordinaryLoop(`cool-${index}`),
+		);
+		ctx.setBranch([...completedReflect("cool", now), ...loops]);
+		await pi.emit("session_start", {}, ctx);
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		domain.setCounters({ rootLoops: 30n });
+		await pi.emit("turn_start", {}, ctx);
+		await flushAsync();
+		assert.equal(privateInquiry.calls.length, 0, "N loops: cooldown blocks");
+		assert.equal(
+			ctx.notifications.filter((message) => message === SKIPPED).length,
+			1,
+		);
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		domain.setCounters({ rootLoops: 30n });
+		await pi.emit("turn_start", {}, ctx);
+		await pendingReflection(privateInquiry);
+		assert.equal(privateInquiry.calls.length, 1, "N+1 loops admit");
+		await pi.emit("session_shutdown", {}, ctx);
+		t.mock.restoreAll();
+	}
+	// Outstanding inquiry: later starts latch nothing; failure cleanup launches
+	// no replacement.
+	{
+		const privateInquiry = new ControllerOutcomeStub();
+		const { pi, ctx, domain } = install({
+			privateInquiry,
+			limits: { rootLoopLimit: 1, allLoopLimit: 100 },
+		});
+		await pi.emit("session_start", {}, ctx);
+		seedAnchor(ctx);
+		const call = await triggerAutoReflection(pi, ctx, privateInquiry);
+		const resets = domain.resetWrites;
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		domain.setCounters({ rootLoops: 4n });
+		await pi.emit("turn_start", {}, ctx);
+		call.resolve({ kind: "failed", sessionId: "fake-child" });
+		await flushAsync();
+		ctx.setIdle(true);
+		await pi.emit("agent_settled", {}, ctx);
+		await flushAsync();
+		assert.equal(privateInquiry.calls.length, 1, "no latched replacement");
+		assert.equal(domain.resetWrites, resets);
+		await pi.emit("session_shutdown", {}, ctx);
+	}
+});
+
+for (const type of ["NO_ISSUE", "ROUTE_CORRECTION"] as const)
+	test(`start-admitted ${type} delivers once to busy Pi without retriggering`, async () => {
+		const driver = createReflectionDriver();
+		const { pi, ctx } = install({
+			limits: { rootLoopLimit: 1, allLoopLimit: 100 },
+			privateInquiry: { service: driver.service } as any,
+		});
+		const hooks = captureReflectionHooks(pi);
+		await pi.emit("session_start", {}, ctx);
+		seedAnchor(ctx);
+		driver.respond({ write: JSON.stringify(reflectionArguments({ type })) });
+		ctx.setIdle(false);
+		await pi.emit("agent_start", {}, ctx);
+		await pi.emit("turn_start", {}, ctx);
+		await awaitReflectionOperation(driver);
+		// Main keeps working while the private inquiry runs.
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		await pi.emit("turn_start", {}, ctx);
+		await settleReflectionOperation(driver);
+		const continuations = continuationMessages(pi);
+		assert.equal(continuations.length, 1, "one native handoff");
+		assert.deepEqual(continuations[0]?.options, {
+			deliverAs: "steer",
+			triggerTurn: true,
+		});
+		assert.equal(hooks.length, 1);
+		await pi.emit("turn_end", turnEnd("stop"), ctx);
+		await pi.emit("turn_start", {}, ctx);
+		ctx.setIdle(true);
+		await pi.emit("agent_settled", {}, ctx);
+		await pi.emit("agent_settled", {}, ctx);
+		await flushAsync();
+		assert.equal(driver.operations.length, 1, "finalization never retriggers");
+		assert.equal(continuationMessages(pi).length, 1);
+		assert.equal(hooks.length, 1);
+		await pi.emit("session_shutdown", {}, ctx);
+	});
+
 test("native Pi steering queue accepts reflection despite an existing pending message", async () => {
 	const privateInquiry = new ControllerOutcomeStub();
 	const { pi, ctx, domain } = install({
@@ -2874,9 +3311,13 @@ for (const type of ["ROUTE_CORRECTION", "NO_ISSUE"] as const)
 			} else {
 				ctx.setIdle(false);
 				await pi.emit("agent_start", {}, ctx);
+				await pi.emit("turn_start", {}, ctx);
+				// The seeded anchor reply plus this loop reach the limit of two;
+				// completion only accounts and the real next start decides.
 				await pi.emit("turn_end", turnEnd("stop"), ctx);
-				// The first loop stays below the limit; the second crosses it.
-				await pi.emit("turn_end", turnEnd("stop"), ctx);
+				await flushAsync();
+				assert.equal(driver.operations.length, 0, "completion only accounts");
+				await pi.emit("turn_start", {}, ctx);
 			}
 			await awaitReflectionOperation(driver);
 			await settleReflectionOperation(driver);
@@ -2985,11 +3426,10 @@ for (const type of ["ROUTE_CORRECTION", "NO_ISSUE"] as const)
 				"raw reflection result stays folded",
 			);
 			const writesBefore = domain.rootWrites;
-			// The seeded replay anchor is ordinary prior work: the domain
-			// charges it at the first post-reflection refresh, so automatic
-			// shows its two crossing turns + the anchor and manual shows the
-			// anchor alone.
-			assert.equal(writesBefore, origin === "automatic" ? 3 : 1);
+			// The seeded replay anchor is ordinary prior work: automatic shows
+			// the anchor + its one crossing turn (charged at the deciding
+			// start's refresh) and manual shows the anchor alone.
+			assert.equal(writesBefore, origin === "automatic" ? 2 : 1);
 			// Persist the durable entries + the continuation marker into the
 			// branch the same way reload would — the private source travels
 			// inside the marker's own details, not a main-thread chain.
@@ -3120,6 +3560,7 @@ test("native wake reenters only after durable completion with internal state rel
 			ctx.setIdle(false);
 			await pi.emit("agent_start", {}, ctx);
 			await pi.emit("turn_end", turnEnd("stop"), ctx);
+			await pi.emit("turn_start", {}, ctx);
 		}
 		await awaitReflectionOperation(driver);
 		await settleReflectionOperation(driver);
@@ -4749,7 +5190,7 @@ test("real held child completion remains counted; withdrawal/synthetic input/nav
 	await main.pi.emit("session_shutdown", {}, main.ctx);
 });
 
-test("real final main turn uses fresh OR snapshot, finalized tools, reserved authority and no deferred outstanding decision", async () => {
+test("real next main start uses fresh OR snapshot, finalized tools, reserved authority and no deferred outstanding decision", async () => {
 	let now = 0;
 	const domain = liveDomain(() => now);
 	const driver = createReflectionDriver();
@@ -4794,8 +5235,10 @@ test("real final main turn uses fresh OR snapshot, finalized tools, reserved aut
 		),
 	]);
 	let reentered = false;
+	let resets = 0;
 	const reset = domain.resetReminderCycle.bind(domain);
 	domain.resetReminderCycle = async () => {
+		resets += 1;
 		if (!reentered) {
 			reentered = true;
 			ctx.setBranch([
@@ -4810,6 +5253,8 @@ test("real final main turn uses fresh OR snapshot, finalized tools, reserved aut
 				},
 				ctx,
 			);
+			// An overlapping start inside the reset sees the reserved slot.
+			await pi.handlers.get("turn_start")?.({}, ctx);
 		}
 		return reset();
 	};
@@ -4822,6 +5267,16 @@ test("real final main turn uses fresh OR snapshot, finalized tools, reserved aut
 		},
 		ctx,
 	);
+	await flushAsync();
+	assert.equal(
+		driver.operations.length,
+		0,
+		"the finalized main completion counts but never decides",
+	);
+	assert.equal(resets, 0, "main completion consumes no reminder window");
+	// Seeded anchor reply plus the finalized tool reply.
+	assert.equal(domain.counters()?.rootLoops.value, 2n);
+	await pi.emit("turn_start", {}, ctx);
 	const operation = await awaitReflectionOperation(driver);
 	for (
 		let turn = 0;
@@ -4835,7 +5290,9 @@ test("real final main turn uses fresh OR snapshot, finalized tools, reserved aut
 		/Trigger source\(s\): ROOT_LOOP_LIMIT, ALL_LOOP_LIMIT, TASK_TIME_LIMIT\n/,
 	);
 	assert.equal(driver.operations.length, 1);
+	assert.equal(resets, 1, "one reservation consumes the window once");
 	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	await pi.emit("turn_start", {}, ctx);
 	driver.respond({ write: JSON.stringify(validNoIssue) });
 	for (let turn = 0; turn < 2000 && !operation.settled; turn += 1)
 		await new Promise<void>((resolve) => setTimeout(resolve, 1));

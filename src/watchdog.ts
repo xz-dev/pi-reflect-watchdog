@@ -231,6 +231,13 @@ interface WatchdogLifecycle {
 	revoke(): void;
 	replace(ctx: ExtensionContext): Promise<void>;
 	onUserPrompt(ctx: ExtensionContext): void;
+	/**
+	 * A real ordinary host `turn_start` of this attachment's own session,
+	 * including the next turn after a tool batch. The only boundary at which
+	 * main-originated automatic reflection is evaluated.
+	 */
+	startTurn(ctx: ExtensionContext): Promise<void>;
+	/** Accounting only: never evaluates, reserves or resets reminders. */
 	completeTurn(ctx: ExtensionContext, assistantEntryId: string): Promise<void>;
 	settle(ctx: ExtensionContext): void;
 }
@@ -866,7 +873,15 @@ function thresholdSnapshot(
 	};
 }
 
-function considerFreshCompletion(
+/**
+ * The shared automatic decision: OR thresholds, cooldown, one-slot
+ * reservation and one reminder-window reset. Callers are exactly the two
+ * automatic boundaries — a real ordinary main `turn_start` and a fresh
+ * accepted participating-child completion. Main completions, ticks,
+ * settlement and cleanup never call it, and nothing is stored when it
+ * declines: a later boundary re-reads current facts.
+ */
+function considerAutomaticReflection(
 	runtime: Runtime,
 	counters: ReflectDomainCounters,
 ): void {
@@ -2136,6 +2151,29 @@ export function createHostWatchdog(
 				if (scopeIsCurrent(ctx) && runtime.activeReflection !== undefined)
 					revokeActiveReflection(runtime);
 			},
+			async startTurn(ctx) {
+				if (!scopeIsCurrent(ctx) || !owns(runtime) || !runtime.configReady)
+					return;
+				const revision = runtime.scopeRevision;
+				const takeover = runtime.takeoverGeneration;
+				const claim = runtime.claim;
+				// Accepted counters and working time through the process domain,
+				// never the widget sample; the new turn itself adds no loop.
+				const refreshed = await runtime.processDomain
+					.refreshBranch(runtime.attachmentInstance)
+					.catch(() => undefined);
+				if (
+					!scopeIsCurrent(ctx) ||
+					revision !== runtime.scopeRevision ||
+					takeover !== runtime.takeoverGeneration ||
+					claim !== runtime.claim ||
+					!runtime.configReady
+				)
+					return;
+				const counters = runtime.processDomain.counters() ?? refreshed;
+				if (counters === undefined) return;
+				considerAutomaticReflection(runtime, counters);
+			},
 			async completeTurn(ctx, assistantEntryId) {
 				if (!scopeIsCurrent(ctx)) return;
 				await runtime.processDomain.completeTurn(
@@ -2277,7 +2315,14 @@ export function createHostWatchdog(
 				};
 			runtime.unsubscribeCompletions =
 				runtime.processDomain.subscribeCompletions((completion) => {
-					considerFreshCompletion(runtime, completion.counters);
+					// The owning attachment's own completion is accounting only:
+					// main-originated decisions wait for its next real ordinary
+					// turn_start. Only participating children (another in-process
+					// attachment or an authenticated remote contributor) keep the
+					// immediate completion-time decision.
+					if (completion.attachmentInstance === runtime.attachmentInstance)
+						return;
+					considerAutomaticReflection(runtime, completion.counters);
 				});
 			await rebaseSelectedHistory(initialHistory);
 			runtime.processDomain.setIdleResetGapSeconds(

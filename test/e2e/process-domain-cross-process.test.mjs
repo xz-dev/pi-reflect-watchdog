@@ -874,15 +874,21 @@ test("packed abrupt loss preserves replacement accounting and automatic Reflect"
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 	};
+	await pi.emit("turn_start", {}, context);
 	const messageEntryId = rootSession.appendMessage(finalReply);
 	await pi.emit(
 		"turn_end",
 		{ message: finalReply, messageEntryId, toolResultEntryIds: [] },
 		context,
 	);
+	// Main completion only accounts: no decision until a real next start.
+	await new Promise((resolve) => setTimeout(resolve, 250));
+	assert.equal(root.counters()?.allLoops.value, 3n);
+	assert.equal(admitted.length, 0, "main completion alone admits nothing");
+	await pi.emit("turn_start", {}, context);
 	await waitFor(
 		() => admitted.length === 1,
-		"automatic Reflect after abrupt peer loss",
+		"automatic Reflect at the next main start after abrupt peer loss",
 	);
 	assert.match(admitted[0], /ALL_LOOP_LIMIT/);
 	assert.match(admitted[0], /Branch-scoped history recovery unavailable/);

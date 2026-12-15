@@ -1595,6 +1595,65 @@ test("two local attachments keep separate contribution and completion coordinate
 	await domain.detach(main);
 });
 
+test("completion producers stay distinguishable: own main, local child, authenticated remote", async () => {
+	// The watchdog excludes only the owning attachment's completion from the
+	// immediate decision path; local and remote children keep it.
+	const domain = createReflectDomainCoordinator({
+		open: async () => new FakeNode("host"),
+	});
+	const main = {},
+		child = {},
+		mainHistory = SessionManager.inMemory(),
+		childHistory = SessionManager.inMemory();
+	await domain.attach(main, {
+		getBusy: () => true,
+		onFatal() {},
+		source: branchSource(mainHistory, true),
+	});
+	await domain.attach(child, {
+		getBusy: () => false,
+		onFatal() {},
+		source: branchSource(childHistory),
+	});
+	const local: Array<{ instance: object | undefined; root: bigint }> = [];
+	domain.subscribeCompletions((event) =>
+		local.push({
+			instance: event.attachmentInstance,
+			root: event.counters.rootLoops.value,
+		}),
+	);
+	const mainEntry = mainHistory.appendMessage(ordinaryReply());
+	await domain.completeTurn(main, mainEntry);
+	await domain.completeTurn(main, mainEntry);
+	await domain.completeTurn(child, childHistory.appendMessage(ordinaryReply()));
+	assert.deepEqual(local, [
+		{ instance: main, root: 1n },
+		{ instance: child, root: 1n },
+	]);
+	assert.notEqual(local[0]?.instance, local[1]?.instance);
+	await domain.detach(child);
+	await domain.detach(main);
+
+	const pair = await connectedBranchDomains();
+	const remote: Array<{ instance: object | undefined; contributor: string }> =
+		[];
+	pair.host.subscribeCompletions((event) =>
+		remote.push({
+			instance: event.attachmentInstance,
+			contributor: event.contributorId,
+		}),
+	);
+	const entry = pair.session.appendMessage(ordinaryReply());
+	await pair.client.completeTurn(pair.child, entry);
+	await flush();
+	await pair.client.completeTurn(pair.child, entry);
+	await flush();
+	assert.equal(remote.length, 1, "replayed remote completion never notifies");
+	assert.equal(remote[0]?.instance, undefined);
+	assert.ok(remote[0]?.contributor);
+	await pair.close();
+});
+
 test("main historical adoption respects explicit anchors; missing adoption anchor fences", async () => {
 	const domain = createReflectDomainCoordinator({
 		open: async () => new FakeNode("host"),

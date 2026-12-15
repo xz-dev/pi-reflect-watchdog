@@ -517,11 +517,27 @@ test("packed private manual reflection: one request, durable pair, hook, then on
 	assertNoPrivateResidue(fixture, await sessionText(fixture.sessionDir));
 });
 
-/** Main plan: a prompt containing "paired" makes one tool round, then text. */
+/**
+ * A prompt containing "paired" does two tool rounds, then text.
+ * Root limit 2 is counted when the second tool batch ends. That batch's tool
+ * result starts the next ordinary turn without user input, and that turn_start
+ * is the automatic decision. A final stop would account and then launch nothing.
+ */
 function pairedMain(request) {
 	const messages = request.body.messages ?? [];
-	const last = messages.at(-1);
-	if (last?.role === "user" && text(last).includes("paired"))
+	let userAt = -1;
+	for (let index = messages.length - 1; index >= 0; index -= 1) {
+		if (messages[index]?.role === "user") {
+			userAt = index;
+			break;
+		}
+	}
+	const user = userAt >= 0 ? messages[userAt] : undefined;
+	const toolRounds = messages.slice(userAt + 1).filter((message) => {
+		const calls = message.tool_calls ?? message.toolCalls;
+		return message.role === "assistant" && (calls?.length ?? 0) > 0;
+	}).length;
+	if (user && text(user).includes("paired") && toolRounds < 2)
 		return {
 			delay: 20,
 			chunks: [
@@ -574,8 +590,8 @@ test("packed private automatic reflection: assistant report, cooldown expires an
 					"Trigger source(s): ROOT_LOOP_LIMIT",
 				),
 			);
-	// Every rpc prompt is explicit input and resets the cycle, so a threshold
-	// inside one prompt needs two loops: one tool round, then the answer.
+	// Every rpc prompt is explicit input and resets the cycle. Inside one prompt
+	// the limit is two tool rounds; the following tool-driven turn decides.
 	let settled = 0;
 	const turn = async (message) => {
 		await prompt(rpc, message);
@@ -1482,15 +1498,50 @@ async function abortAndAssertHeld(fixture, plan, { childRequest }) {
 test("packed private main abort closes the exact child stream, publishes nothing and holds until input", {
 	timeout: 120_000,
 }, async (t) => {
-	const plan = privateReflectionPlan(VALID, (_request, index) =>
-		index === 0
-			? {
-					delay: 6_000,
-					halfway: 20,
-					chunks: [{ content: "working " }, { content: "done" }],
-				}
-			: ordinary(),
-	);
+	const plan = privateReflectionPlan(VALID, (request, index) => {
+		if (index === 0)
+			return {
+				delay: 6_000,
+				halfway: 20,
+				chunks: [{ content: "working " }, { content: "done" }],
+			};
+		// Fresh input releases the hold and resets the cycle. That reply is a
+		// tool batch, so the following turn_start can reflect. A final answer
+		// would account and then send nothing.
+		const messages = request.body.messages ?? [];
+		let userAt = -1;
+		for (let at = messages.length - 1; at >= 0; at -= 1) {
+			if (messages[at]?.role === "user") {
+				userAt = at;
+				break;
+			}
+		}
+		const user = userAt >= 0 ? messages[userAt] : undefined;
+		const followed = messages
+			.slice(userAt + 1)
+			.some((message) => message.role === "tool");
+		if (user && text(user).includes("fresh explicit work") && !followed)
+			return {
+				delay: 20,
+				chunks: [
+					{
+						tool_calls: [
+							{
+								index: 0,
+								id: "fresh-hold-read",
+								type: "function",
+								function: {
+									name: "read",
+									arguments: '{"path":"package.json","limit":1}',
+								},
+							},
+						],
+					},
+				],
+				finishReason: "tool_calls",
+			};
+		return ordinary();
+	});
 	let slowOnce = true;
 	const routed = (input) => {
 		if (isPrivateReflectionRequest(input.request) && slowOnce) {
@@ -1534,7 +1585,8 @@ test("packed private main abort closes the exact child stream, publishes nothing
 		JSON.stringify(fixture.mainRequests()[1].body.messages),
 		/then abort|Trigger source/,
 	);
-	// Explicit input released the hold: the fresh cycle reflects again (root limit 1).
+	// Explicit input released the hold. The fresh tool batch reaches the root
+	// limit, and the next real turn reflects once.
 	await until(
 		() => fixture.privateRequests().length === 2,
 		20_000,
