@@ -142,53 +142,67 @@ The handoff SHALL return the existing reflection report for assessment in the or
 - **AND** the cancelled result is not delivered as completed feedback on later user re-entry
 
 ### Requirement: Existing lifecycle and compatibility remain intact
-Private file results SHALL retain five unique non-empty string fields `type`, `reason`, `done`, `current_step`, `next_step` and the two types `NO_ISSUE`/`ROUTE_CORRECTION`. Existing stored reports SHALL remain readable without migration. Locators SHALL not be added to durable report text or hook payloads. Free-text fields SHALL not become completion-state selectors. New public result-function registration is retired; historical function/inquiry records remain read-only compatible.
+Existing result, report, correction, retry, exclusion, threshold, cooldown, ownership, hook, and reset contracts SHALL remain. Automatic decisions SHALL occur only on an ordinary main turn start or a fresh valid participating-child completion, without an abort hold or a latched request. Only a later eligible boundary meeting current limits SHALL launch another inquiry. A continuation SHALL require a current result and its completion marker.
 
-Bounded result correction, provider-failure classification/native retry eligibility, ordinary-loop exclusions, thresholds, cooldown, ownership and hook timing/values SHALL retain their contracts under the shared private profile. Actual inquiry activity SHALL follow supported official aggregate working observations; automatic decisions SHALL occur only on fresh valid ordinary completions without an abort hold or latched automatic request. Existing reset-before-release and fresh explicit-input rules SHALL remain intact, without stopping ordinary child observation.
+#### Scenario: Result files keep the fixed contract
+- **WHEN** a private result is written or an old session is read
+- **THEN** the file still has five unique non-empty string fields `type`, `reason`, `done`, `current_step`, and `next_step`, and only `NO_ISSUE` or `ROUTE_CORRECTION`
+- **AND** stored reports stay readable without migration, locators stay out of report text and hook payloads, free-text fields are not completion selectors, and historical function records stay read-only
 
-New private prompts/corrections/helper/result traffic SHALL never enter main ordinary/summary context. User/branch/ownership changes SHALL synchronously revoke authority and request immediate exact-child abort; checkpoint guards are backstops, not permission to run stale work to completion. Cleanup SHALL preserve accounting as specified: admission's reminder reset is not rolled back, stale drops add no cooldown/completion or automatic intent, and only a later fresh ordinary threshold crossing can launch another inquiry. No main scheduling slot is created at admission; only already-submitted successful feedback retains native residual-work limits. Only a current non-cancelled result and completion marker both durably recorded SHALL authorize one plugin continuation. Staged files/parameters alone SHALL not suffice. Ordinary resumed work SHALL count as ordinary work; later abort SHALL neither undo historical completed reports/hooks nor publish them again. Cancelled events SHALL not pollute new identities or budgets.
+#### Scenario: Private traffic and revocation stay isolated
+- **WHEN** a private prompt, correction, helper call, or result is produced, or the user, branch, or owner changes
+- **THEN** that private traffic never enters main ordinary or summary context, and the change synchronously revokes authority and aborts the exact child
+- **AND** a checkpoint guard is only a backstop and does not permit stale work to finish
 
-No task-completion type, Continue-style second semantic inquiry, new user option or changed ordinary-loop classification SHALL be introduced.
+#### Scenario: Accounting cleanup and continuation gates stay
+- **WHEN** admission, stale cleanup, resumption, or a later abort occurs
+- **THEN** no main scheduling slot is created at admission, staged files alone authorize nothing, resumed ordinary work still counts, and cancelled events do not pollute new identities or budgets
+- **AND** a later abort neither undoes nor republishes historical completed reports or hooks, while already-submitted successful feedback keeps its native residual-work limit
+- **AND** reset-before-release and fresh explicit input remain, ordinary child observation is not stopped, and inquiry activity follows official aggregate working observations
+
+#### Scenario: No new result type or loop class
+- **WHEN** this change is applied
+- **THEN** no task-completion type, Continue-style second semantic inquiry, new user option, or changed ordinary-loop classification is introduced
 
 #### Scenario: Completion and subsequent reflection
 - **WHEN** a valid private reflection is durably completed and another occurs later
 - **THEN** private exchanges remain absent from main context, historical reports remain readable and the hook retains its payload
-- **AND** the later prompt can use the report as fallible analysis without a new report version
+- **AND** the later prompt can use the report as fallible analysis without a new report version.
 
 #### Scenario: No-issue completion does not retrigger reflection during cooldown
 - **GIVEN** thresholds were reached while reflection was outstanding
 - **WHEN** a valid non-cancelled `NO_ISSUE` completes durably
 - **THEN** one ordinary continuation is initiated
 - **AND** finalization does not replay a stored threshold decision
-- **AND** the next fresh valid ordinary completion evaluates current cooldown/counters
+- **AND** the next ordinary main start or fresh valid participating-child completion evaluates current cooldown and counters.
 
 #### Scenario: Repeated finalization does not duplicate the handoff
 - **GIVEN** a valid result already completed durably
 - **WHEN** another settlement arrives without a new result
-- **THEN** no second continuation, completion record or hook is created
+- **THEN** no second continuation, completion record or hook is created.
 
 #### Scenario: No issue or invalid XML
 - **WHEN** a non-aborted terminal attempt writes a valid `NO_ISSUE` file or prints legacy XML instead of writing its file
 - **THEN** only the durably completed valid file authorizes one ordinary continuation; XML follows correction without continuation
-- **AND** correction retains three terminal attempts and one shared ten-helper allowance
+- **AND** correction retains three terminal attempts and one shared ten-helper allowance.
 
 #### Scenario: A run ends without a valid decision
 - **WHEN** validation exhausts or private execution authoritatively ends without a valid result
 - **THEN** no new plugin continuation or hook is authorized
 - **AND** non-aborted format failure retains bounded warning/cleanup
-- **AND** native abort remains cancellation without invalid-response warning/reask or unrelated main cleanup
+- **AND** native abort remains cancellation without invalid-response warning/reask or unrelated main cleanup.
 
 #### Scenario: User takeover restarts threshold accounting
 - **GIVEN** current thresholds are near or above limits
 - **WHEN** fresh explicit user input qualifies under existing takeover rules
 - **THEN** the full cycle resets before the next automatic decision
-- **AND** reset invalidates and immediately cancels the old private inquiry without clearing unrelated native work
+- **AND** reset invalidates and immediately cancels the old private inquiry without clearing unrelated native work.
 
 #### Scenario: Native residual work cannot revive a cancelled reflection
 - **GIVEN** feedback from a durably completed reflection was submitted before a later abort
 - **WHEN** native feedback work occurs after re-entry
 - **THEN** it restores no private execution or result authority and republishes no hook
-- **AND** no zero-cost/request/effect guarantee is added for that already-submitted successful feedback
+- **AND** no zero-cost/request/effect guarantee is added for that already-submitted successful feedback.
 
 ### Requirement: Reflection feedback uses trigger-specific model-facing roles
 
