@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Root-agent loop and active-time watchdog for Pi.",
-  "license": "BSD-3-Clause",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/xz-dev/pi-reflect-watchdog.git"
@@ -34,7 +34,7 @@
   },
   "files": [
     "src",
-    "LICENSE",
+    "LICENSE", "LICENSE-BSD-3-Clause",
     "README.md"
   ],
   "scripts": {

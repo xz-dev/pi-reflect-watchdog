@@ -141,4 +141,4 @@ lean --run docs/programming-thinking/pi-reflect-watchdog-lifecycle.idea.lean
 
 Formal model of manual identity, takeover, idle Escape and slot release: [`docs/programming-thinking/private-reflection-manual-identity.idea.lean`](docs/programming-thinking/private-reflection-manual-identity.idea.lean). The earlier lifecycle model is historical for its main-session inquiry steps.
 
-Licensed under BSD-3-Clause. See [LICENSE](LICENSE).
+Licensed under [AGPL-3.0-only](LICENSE). Code contributed before f0d20f7 was released under the BSD 3-Clause License (see [LICENSE-BSD-3-Clause](LICENSE-BSD-3-Clause)); those notices are retained.
