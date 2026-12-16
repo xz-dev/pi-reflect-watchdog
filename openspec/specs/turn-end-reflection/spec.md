@@ -6,15 +6,7 @@ Account for each valid ordinary turn at `turn_end`. Admit automatic reflection o
 ## Requirements
 
 ### Requirement: Ineligible decisions do not become deferred automatic intent
-The watchdog SHALL retain at most one outstanding inquiry, including its submitted, executing and correcting states. A main start or participating-child completion observed while an inquiry is outstanding or a native-abort hold applies SHALL NOT queue or latch another automatic reflection. Only fresh explicit interactive/RPC input or a new user-invoked `/reflect` SHALL release the abort hold after resetting the cycle; child completions, synthetic callbacks, timer ticks and ordinary work started by another extension SHALL NOT release it. A threshold event consumed by cooldown SHALL reset its reminder window without scheduling a deferred inquiry. Manual requests SHALL retain their explicit-user path and bypass automatic cooldown.
-
-Automatic cooldown SHALL use the latest reflection completion on the selected branch with a matching recorded result or legacy inquiry reply. The existing loop budget and ordinary-loop eligibility SHALL be preserved. With a loop budget of N, the loop condition SHALL remain active through the Nth eligible loop, inclusive, and clear at the N+1st.
-
-The time condition SHALL remain active until wall-clock time reaches the completion record's timestamp plus `1.5 ×` the effective task limit (`taskMinutes`). Idle time SHALL count toward expiry; task accounting resets SHALL NOT restart cooldown. Reloading or selecting a branch SHALL use its recorded completion time, not the reload or navigation time. An absent paired completion SHALL NOT impose cooldown. If the paired completion has no usable timestamp, its existing loop cooldown SHALL apply without a time bound.
-
-With a usable timestamp, cooldown SHALL suppress an otherwise eligible automatic reflection only while both the loop and time conditions are active. Either condition ending SHALL remove the cooldown restriction, without bypassing any other admission rule.
-
-Timer ticks, main completions, ordinary counter publications, ownership changes, reattachment and settlement SHALL NOT independently evaluate automatic thresholds or replay a previously blocked decision. A later ordinary main start or fresh eligible participating-child completion SHALL evaluate current conditions afresh. Dispatch reservation and cycle reset SHALL prevent simultaneous events or synchronous notifications from creating overlapping inquiries.
+The watchdog SHALL retain at most one outstanding inquiry, including its submitted, executing and correcting states. A main start or participating-child completion observed while an inquiry is outstanding or a native-abort hold applies SHALL NOT queue or latch another automatic reflection.
 
 #### Scenario: Time crosses the limit during a long-running turn
 - **WHEN** the one-second clock crosses its time limit while the current ordinary main turn is still running
@@ -68,6 +60,26 @@ Timer ticks, main completions, ordinary counter publications, ownership changes,
 - **GIVEN** a paired completion lacks a usable timestamp on the selected branch
 - **WHEN** an otherwise eligible automatic decision occurs
 - **THEN** the existing inclusive loop condition applies without a synthetic deadline.
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Only fresh explicit interactive/RPC input or a new user-invoked `/reflect` SHALL release the abort hold after resetting the cycle; child completions, synthetic callbacks, timer ticks and ordinary work started by another extension SHALL NOT release it.
+- **AND** A threshold event consumed by cooldown SHALL reset its reminder window without scheduling a deferred inquiry.
+- **AND** Manual requests SHALL retain their explicit-user path and bypass automatic cooldown.
+- **AND** Automatic cooldown SHALL use the latest reflection completion on the selected branch with a matching recorded result or legacy inquiry reply.
+- **AND** The existing loop budget and ordinary-loop eligibility SHALL be preserved.
+- **AND** With a loop budget of N, the loop condition SHALL remain active through the Nth eligible loop, inclusive, and clear at the N+1st.
+- **AND** The time condition SHALL remain active until wall-clock time reaches the completion record's timestamp plus `1.5 ×` the effective task limit (`taskMinutes`).
+- **AND** Idle time SHALL count toward expiry; task accounting resets SHALL NOT restart cooldown.
+- **AND** Reloading or selecting a branch SHALL use its recorded completion time, not the reload or navigation time.
+- **AND** An absent paired completion SHALL NOT impose cooldown.
+- **AND** If the paired completion has no usable timestamp, its existing loop cooldown SHALL apply without a time bound.
+- **AND** With a usable timestamp, cooldown SHALL suppress an otherwise eligible automatic reflection only while both the loop and time conditions are active.
+- **AND** Either condition ending SHALL remove the cooldown restriction, without bypassing any other admission rule.
+- **AND** Timer ticks, main completions, ordinary counter publications, ownership changes, reattachment and settlement SHALL NOT independently evaluate automatic thresholds or replay a previously blocked decision.
+- **AND** A later ordinary main start or fresh eligible participating-child completion SHALL evaluate current conditions afresh.
+- **AND** Dispatch reservation and cycle reset SHALL prevent simultaneous events or synchronous notifications from creating overlapping inquiries.
 
 ### Requirement: Automatic reflection runs privately without blocking ordinary work
 A qualifying ordinary main start or fresh participating-child completion SHALL admit one background operation from a frozen trigger-time source without blocking, aborting, or patching parent work. Ordinary turns SHALL keep counting, and private work SHALL NOT latch another automatic request. Only a current valid durable result SHALL cause feedback: steering on busy Pi, ordered follow-up on busy OMP, or one idle wake. Any other outcome SHALL add no main message, request, or replacement inquiry.

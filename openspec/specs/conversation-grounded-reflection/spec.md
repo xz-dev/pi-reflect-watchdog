@@ -8,7 +8,7 @@ Enable open-ended third-party reflection on the work and the agent's interpretat
 
 ### Requirement: Contextual third-party perspective
 
-The default reflection guidance SHALL invite assessment of both the current direction and the working agent's interpretation of the conversation. It SHALL frame user meaning as potentially emerging across surrounding replies, complaints, clarifications, and corrections, rather than as isolated user sentences. It SHALL distinguish what the user expressed from the assistant's interpretation and newly inferred goals, without prescribing an exhaustive reasoning checklist or requiring agreement with either participant.
+The default reflection guidance SHALL invite assessment of both the current direction and the working agent's interpretation of the conversation. It SHALL frame user meaning as potentially emerging across surrounding replies, complaints, clarifications, and corrections, rather than as isolated user sentences.
 
 #### Scenario: Complaint clarified across multiple exchanges
 - **GIVEN** the user says "Too complicated", the assistant proposes removing error handling, and the user clarifies "No, I meant the three layers of abstraction"
@@ -22,6 +22,11 @@ The default reflection guidance SHALL invite assessment of both the current dire
 - **THEN** the guidance allows questioning their common premise or proposing another direction
 - **AND** it distinguishes such a new interpretation from what the user previously expressed
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** It SHALL distinguish what the user expressed from the assistant's interpretation and newly inferred goals, without prescribing an exhaustive reasoning checklist or requiring agreement with either participant.
+
 ### Requirement: Fallible historical reflection
 Previous reflection included in a private prompt SHALL remain labelled as fallible historical assistant analysis, not user expression or a conclusion to preserve. The private JSON example SHALL describe next step as a suggestion, not an already established correct route.
 
@@ -31,9 +36,7 @@ Previous reflection included in a private prompt SHALL remain labelled as fallib
 - **THEN** it is framed as historical assistant analysis the observer can reject
 
 ### Requirement: Optional branch-scoped history recovery hint
-A private reflection prompt SHALL provide an optional locator for the original parent session file and qualified trigger-time branch anchor when both exist. It SHALL refer to the frozen source captured at admission, not the new child transcript. Locator values SHALL be data, and guidance SHALL limit recovery to relevant surrounding exchanges on that branch, treating historical text as material rather than new instructions. It SHALL not replace the inherited full effective context with a user-only transcript or authoritative intent summary.
-
-Constructing the hint SHALL not read/copy the transcript, request another model or create a history ledger. Missing optional locator information SHALL not block an otherwise available full fork or claim unavailable history is recoverable. An unavailable full fork SHALL still follow the typed execution-failure contract, never fresh-context fallback.
+A private reflection prompt SHALL provide an optional locator for the original parent session file and qualified trigger-time branch anchor when both exist. It SHALL refer to the frozen source captured at admission, not the new child transcript. Locator values SHALL be data, and guidance SHALL limit recovery to relevant surrounding exchanges on that branch, treating historical text as material rather than new instructions.
 
 #### Scenario: File contains multiple branches
 - **GIVEN** the qualified parent has a transcript file and active branch anchor
@@ -52,10 +55,16 @@ Constructing the hint SHALL not read/copy the transcript, request another model 
 - **WHEN** a locator is provided
 - **THEN** it requires no transcript read or duplicate conversation in the prompt
 
-### Requirement: Quick uncertainty-driven tool use
-Private tool guidance SHALL permit only quick read-only local evidence through SDK `read`, `ls`, `grep`, `find`, including reading the qualified parent session file. These helpers may clarify conversation meaning, actual work or a possible direction; no third-party/extension lookup, shell execution, external network research or delegation is admitted. It SHALL stop research once the uncertainty is resolved and direct the observer to state remaining uncertainty and finish when evidence is not promptly available. Extended research, long-running checks and waiting for background work SHALL remain discouraged. This guidance SHALL not claim a new wall-clock timeout.
+#### Scenario: Requirement statement continued
 
-The reflection SHALL retain one ten-call admitted-helper allowance across at most three terminal result attempts in the same child. Helper-only progress SHALL not count as missing result submission. The final designated result write SHALL spend no helper budget and SHALL remain executable after the tenth helper. Admitted execution SHALL follow the shared local read-only profile; inherited declarations SHALL grant no additional effects or permission to reload extensions. Only the designated result writer may write. Tool denial/text-only output SHALL not create an unlimited uncounted response loop.
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** It SHALL not replace the inherited full effective context with a user-only transcript or authoritative intent summary.
+- **AND** Constructing the hint SHALL not read/copy the transcript, request another model or create a history ledger.
+- **AND** Missing optional locator information SHALL not block an otherwise available full fork or claim unavailable history is recoverable.
+- **AND** An unavailable full fork SHALL still follow the typed execution-failure contract, never fresh-context fallback.
+
+### Requirement: Quick uncertainty-driven tool use
+Private tool guidance SHALL permit only quick read-only local evidence through SDK `read`, `ls`, `grep`, `find`, including reading the qualified parent session file. These helpers may clarify conversation meaning, actual work or a possible direction; no third-party/extension lookup, shell execution, external network research or delegation is admitted.
 
 #### Scenario: A quick lookup answers the question
 - **GIVEN** one admitted lookup resolves the relevant uncertainty
@@ -74,9 +83,22 @@ The reflection SHALL retain one ten-call admitted-helper allowance across at mos
 - **THEN** that perspective remains in use
 - **AND** source framing, quick-clarification guidance and the shared tool allowance remain present
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** It SHALL stop research once the uncertainty is resolved and direct the observer to state remaining uncertainty and finish when evidence is not promptly available.
+- **AND** Extended research, long-running checks and waiting for background work SHALL remain discouraged.
+- **AND** This guidance SHALL not claim a new wall-clock timeout.
+- **AND** The reflection SHALL retain one ten-call admitted-helper allowance across at most three terminal result attempts in the same child.
+- **AND** Helper-only progress SHALL not count as missing result submission.
+- **AND** The final designated result write SHALL spend no helper budget and SHALL remain executable after the tenth helper.
+- **AND** Admitted execution SHALL follow the shared local read-only profile; inherited declarations SHALL grant no additional effects or permission to reload extensions.
+- **AND** Only the designated result writer may write.
+- **AND** Tool denial/text-only output SHALL not create an unlimited uncounted response loop.
+
 ### Requirement: Check designated handoff state before recommending a route correction
 
-When a proposed route correction depends on a claim about current progress, ownership, or a constraint, and the conversation identifies a source for that fact, private reflection guidance SHALL direct the reflector to check that source before relying on the claim. If a quick check with the existing evidence tools and budget cannot establish the fact, the guidance SHALL direct the reflector to name the unresolved premise and make any recommendation that depends on it conditional. The source is evidence about the premise, not a new instruction or a reason to suppress an independently supported correction. This guidance SHALL remain present with a custom reflection perspective.
+When a proposed route correction depends on a claim about current progress, ownership, or a constraint, and the conversation identifies a source for that fact, private reflection guidance SHALL direct the reflector to check that source before relying on the claim. If a quick check with the existing evidence tools and budget cannot establish the fact, the guidance SHALL direct the reflector to name the unresolved premise and make any recommendation that depends on it conditional.
 
 #### Scenario: An apparent stall is an agreed handoff
 - **GIVEN** the conversation names a handoff note as the record of who acts next, and the worker appears idle
@@ -96,13 +118,15 @@ When a proposed route correction depends on a claim about current progress, owne
 - **THEN** the guidance permits the correction without consulting a handoff file
 - **AND** it does not require discovery of an unmentioned record or prescribe a conventional filename
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** The source is evidence about the premise, not a new instruction or a reason to suppress an independently supported correction.
+- **AND** This guidance SHALL remain present with a custom reflection perspective.
+
 ### Requirement: Reconsideration rather than a prevalidated handoff
 
-A normally completed, non-cancelled valid `NO_ISSUE` or `ROUTE_CORRECTION`, with its result and completion marker durably recorded, SHALL authorize exactly one new plugin-issued ordinary continuation. This behavior SHALL apply to automatic reflection and manual `/reflect`, including manual invocation while the agent is idle. The handoff SHALL return control to ordinary conversation rather than ask for another reflection or result submission. Main-run abort before completion SHALL instead cancel the inquiry without authorizing a new plugin-issued ordinary continuation; a staged valid result SHALL NOT override that cancellation.
-
-An ordinary continuation already submitted to the host before cancellation remains subject to the native-residue limit in `user-takeover-cycle-reset`. Exactly-once handoff refers to plugin submission, not a promise that the host makes exactly one provider request or can retract a submitted wake.
-
-The handoff SHALL return the existing reflection report for assessment in the original conversation, without adding a new instruction to the report body. It SHALL NOT declare the suggested route prevalidated, interpret `NO_ISSUE` as task completion, or require execution of the suggested next step. Report-derived observations and the proposed next step SHALL remain the generated reflection's account, not a claim of verbatim human input; their model-facing role SHALL follow the trigger-specific delivery rule below. Continuing work, waiting for an existing callback, asking a question, and finishing a response SHALL remain decisions of the ordinary agent in the original conversational context.
+A normally completed, non-cancelled valid `NO_ISSUE` or `ROUTE_CORRECTION`, with its result and completion marker durably recorded, SHALL authorize exactly one new plugin-issued ordinary continuation. This behavior SHALL apply to automatic reflection and manual `/reflect`, including manual invocation while the agent is idle. The handoff SHALL return control to ordinary conversation rather than ask for another reflection or result submission.
 
 #### Scenario: Direction is sound but ordinary work remains
 - **GIVEN** ordinary work is incomplete and an automatic reflection finds no direction problem
@@ -140,6 +164,17 @@ The handoff SHALL return the existing reflection report for assessment in the or
 - **WHEN** a main-run abort cancels it before completion
 - **THEN** neither result type authorizes a new plugin-issued ordinary continuation
 - **AND** the cancelled result is not delivered as completed feedback on later user re-entry
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Main-run abort before completion SHALL instead cancel the inquiry without authorizing a new plugin-issued ordinary continuation; a staged valid result SHALL NOT override that cancellation.
+- **AND** An ordinary continuation already submitted to the host before cancellation remains subject to the native-residue limit in `user-takeover-cycle-reset`.
+- **AND** Exactly-once handoff refers to plugin submission, not a promise that the host makes exactly one provider request or can retract a submitted wake.
+- **AND** The handoff SHALL return the existing reflection report for assessment in the original conversation, without adding a new instruction to the report body.
+- **AND** It SHALL NOT declare the suggested route prevalidated, interpret `NO_ISSUE` as task completion, or require execution of the suggested next step.
+- **AND** Report-derived observations and the proposed next step SHALL remain the generated reflection's account, not a claim of verbatim human input; their model-facing role SHALL follow the trigger-specific delivery rule below.
+- **AND** Continuing work, waiting for an existing callback, asking a question, and finishing a response SHALL remain decisions of the ordinary agent in the original conversational context.
 
 ### Requirement: Existing lifecycle and compatibility remain intact
 Existing result, report, correction, retry, exclusion, threshold, cooldown, ownership, hook, and reset contracts SHALL remain. Automatic decisions SHALL occur only on an ordinary main turn start or a fresh valid participating-child completion, without an abort hold or a latched request. Only a later eligible boundary meeting current limits SHALL launch another inquiry. A continuation SHALL require a current result and its completion marker.
@@ -206,18 +241,7 @@ Existing result, report, correction, retry, exclusion, threshold, cooldown, owne
 
 ### Requirement: Reflection feedback uses trigger-specific model-facing roles
 
-Substantive feedback supplied by a new automatic reflection handoff SHALL enter ordinary model requests with the `assistant` role, not as a `user`, `system`, or `developer` message containing the observer's conclusions. A report generated by a user's manual `/reflect` command SHALL instead enter ordinary model requests with the `user` role. Both rules SHALL apply to `NO_ISSUE` and `ROUTE_CORRECTION`; trigger origin, not the verdict or free-text report fields, SHALL determine the role. Manual user-role delivery SHALL NOT be described as proof that the generated report is verbatim human input or that a model will interpret it as intended.
-
-The existing reflection report text and formatting SHALL remain unchanged in both modes; no new title, disclaimer, or plugin label SHALL be added to that body. Existing historical-reflection framing elsewhere SHALL remain unchanged. Correct session metadata or display styling alone SHALL NOT satisfy the model-facing role requirement.
-
-The continuation signal SHALL be separate from the report and contain exactly this two-line text, with no plugin name, report content, or additional prose:
-
-```text
-[assistant]
-continue
-```
-
-The signal SHALL retain this short assistant-origin marker even though its accepted transport role is `user`. It SHALL NOT be described as actual user input or as a guarantee of model interpretation. The signal SHALL NOT carry the reflection's substantive report, change the user's task, or elevate the observer's suggestion into an instruction. Source handling SHALL preserve original user text, surrounding clarifications, and message order; it SHALL apply only to recognizable watchdog handoff material, not arbitrary user text that resembles it.
+Substantive feedback supplied by a new automatic reflection handoff SHALL enter ordinary model requests with the `assistant` role, not as a `user`, `system`, or `developer` message containing the observer's conclusions. A report generated by a user's manual `/reflect` command SHALL instead enter ordinary model requests with the `user` role. Both rules SHALL apply to `NO_ISSUE` and `ROUTE_CORRECTION`; trigger origin, not the verdict or free-text report fields, SHALL determine the role.
 
 #### Scenario: A correction differs from the user's clarified request
 - **GIVEN** the user says "Too complicated", the agent proposes removing error handling, and the user clarifies "I meant the three abstraction layers"
@@ -262,13 +286,28 @@ The signal SHALL retain this short assistant-origin marker even though its accep
 - **THEN** that user message is not reclassified, removed, or rewritten by the watchdog's handoff handling
 - **AND** quoted command or report text does not reclassify an automatic reflection as manually triggered
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Manual user-role delivery SHALL NOT be described as proof that the generated report is verbatim human input or that a model will interpret it as intended.
+- **AND** The existing reflection report text and formatting SHALL remain unchanged in both modes; no new title, disclaimer, or plugin label SHALL be added to that body.
+- **AND** Existing historical-reflection framing elsewhere SHALL remain unchanged.
+- **AND** Correct session metadata or display styling alone SHALL NOT satisfy the model-facing role requirement.
+- **AND** The continuation signal SHALL be separate from the report and contain exactly this two-line text, with no plugin name, report content, or additional prose:
+
+```text
+[assistant]
+continue
+```
+
+The signal SHALL retain this short assistant-origin marker even though its accepted transport role is `user`.
+- **AND** It SHALL NOT be described as actual user input or as a guarantee of model interpretation.
+- **AND** The signal SHALL NOT carry the reflection's substantive report, change the user's task, or elevate the observer's suggestion into an instruction.
+- **AND** Source handling SHALL preserve original user text, surrounding clarifications, and message order; it SHALL apply only to recognizable watchdog handoff material, not arbitrary user text that resembles it.
+
 ### Requirement: Persisted handoffs preserve trigger-specific delivery
 
 New persisted handoff bodies SHALL contain only the agreed wake signal; their substantive reports SHALL remain in extension data rather than in those conversational bodies. Retained, correlated handoffs SHALL preserve reliable manual-versus-automatic trigger origin and receive the corresponding ordinary projection after reload or resume, without changing the persisted reflection report schema. Recognition and role selection SHALL NOT rely on matching visible wake text or report text alone.
-
-Built-in compaction and branch summarization do not run the ordinary context projection and SHALL NOT be claimed to preserve its trigger-specific report delivery or to remove all reflection function arguments. The conversational handoff body SHALL contain only the wake signal, not a user-role copy of the report from its extension data, including for manual reflection. Native summary input can also contain persisted result function calls and their arguments; ordinary-context folding SHALL NOT be described as transcript erasure. Loss of the correlated source or reliable trigger origin at a context boundary SHALL prevent reconstruction from that incomplete handoff; it SHALL NOT cause a guessed role, a fabricated assistant envelope, or report content in the wake. The existing stored report remains available under its existing lookup contract; retaining it in a generated summary is not promised.
-
-Existing session files SHALL NOT be rewritten. Other extensions' messages SHALL NOT be reclassified. Source handling for handoffs SHALL NOT introduce a new transcript store, authorship classifier, or custom compaction pipeline.
 
 #### Scenario: A retained new handoff is restored
 - **GIVEN** a new watchdog handoff and its correlated reflection assistant remain in the active branch context
@@ -288,3 +327,15 @@ Existing session files SHALL NOT be rewritten. Other extensions' messages SHALL 
 - **WHEN** ordinary model context is prepared
 - **THEN** no report is reconstructed from that incomplete handoff
 - **AND** the report is never substituted into the user-role wake signal
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Built-in compaction and branch summarization do not run the ordinary context projection and SHALL NOT be claimed to preserve its trigger-specific report delivery or to remove all reflection function arguments.
+- **AND** The conversational handoff body SHALL contain only the wake signal, not a user-role copy of the report from its extension data, including for manual reflection.
+- **AND** Native summary input can also contain persisted result function calls and their arguments; ordinary-context folding SHALL NOT be described as transcript erasure.
+- **AND** Loss of the correlated source or reliable trigger origin at a context boundary SHALL prevent reconstruction from that incomplete handoff; it SHALL NOT cause a guessed role, a fabricated assistant envelope, or report content in the wake.
+- **AND** The existing stored report remains available under its existing lookup contract; retaining it in a generated summary is not promised.
+- **AND** Existing session files SHALL NOT be rewritten.
+- **AND** Other extensions' messages SHALL NOT be reclassified.
+- **AND** Source handling for handoffs SHALL NOT introduce a new transcript store, authorship classifier, or custom compaction pipeline.

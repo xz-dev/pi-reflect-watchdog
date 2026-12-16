@@ -7,7 +7,7 @@ Expose each durably completed valid watchdog reflection as a precise, optional s
 ## Requirements
 
 ### Requirement: Valid final reflections publish a completion hook
-The watchdog SHALL publish exactly one `pi:semantic-hook:v1` envelope named `reflection-completed` only after a final valid reflection result and its completion marker have both been durably recorded. Its values SHALL contain `REFLECTION_TYPE`, `REASON`, and `NEXT_STEP`. A text field of at most 4096 UTF-16 code units SHALL be published unchanged. A longer `REASON` or `NEXT_STEP` SHALL be published as the longest whole-code-point prefix that leaves room for one trailing U+2026 ellipsis and keeps the final value at or below 4096 UTF-16 code units; the durable reflection result SHALL retain the full original field.
+The watchdog SHALL publish exactly one `pi:semantic-hook:v1` envelope named `reflection-completed` only after a final valid reflection result and its completion marker have both been durably recorded. Its values SHALL contain `REFLECTION_TYPE`, `REASON`, and `NEXT_STEP`. A text field of at most 4096 UTF-16 code units SHALL be published unchanged.
 
 #### Scenario: No-issue reflection completes
 - **WHEN** a valid final reflection of type `NO_ISSUE` is durably completed
@@ -29,8 +29,13 @@ The watchdog SHALL publish exactly one `pi:semantic-hook:v1` envelope named `ref
 - **WHEN** a valid durable reflection field is exactly 4096 UTF-16 code units
 - **THEN** the hook publishes that field unchanged
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** A longer `REASON` or `NEXT_STEP` SHALL be published as the longest whole-code-point prefix that leaves room for one trailing U+2026 ellipsis and keeps the final value at or below 4096 UTF-16 code units; the durable reflection result SHALL retain the full original field.
+
 ### Requirement: Non-final reflection paths remain silent
-The watchdog SHALL publish no `reflection-completed` hook for intermediate file attempts or any path without one valid final durable reflection. Cancellation or source revocation before both completion records are durable SHALL synchronously remove the staged file's authority, immediately signal exact-child provider/helper cancellation, and SHALL not newly publish a report, marker or hook. Already completed reports/hooks SHALL remain historical effects without rollback or repeat publication. Temporary file acceptance SHALL not be a substitute completion receipt.
+The watchdog SHALL publish no `reflection-completed` hook for intermediate file attempts or any path without one valid final durable reflection. Cancellation or source revocation before both completion records are durable SHALL synchronously remove the staged file's authority, immediately signal exact-child provider/helper cancellation, and SHALL not newly publish a report, marker or hook. Already completed reports/hooks SHALL remain historical effects without rollback or repeat publication.
 
 #### Scenario: XML is retried
 - **WHEN** a non-cancelled terminal attempt prints legacy XML instead of writing its designated result file and correction follows
@@ -61,6 +66,11 @@ The watchdog SHALL publish no `reflection-completed` hook for intermediate file 
 - **WHEN** subsequent ordinary work is aborted
 - **THEN** the report remains readable
 - **AND** its hook is neither retracted nor emitted again
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Temporary file acceptance SHALL not be a substitute completion receipt.
 
 ### Requirement: Notification consumers remain optional
 Completion-hook publication SHALL be best-effort to current listeners only and SHALL not make the watchdog depend on, identify, acknowledge, wait for, or import any notification consumer.

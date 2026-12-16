@@ -15,9 +15,7 @@ The default reflection perspective SHALL direct speaking-style guidance to the c
 - **AND** it agrees with private file-result submission rather than a separate text response
 
 ### Requirement: Reask prompt states the same response shape
-A correction after a normally completed invalid terminal result SHALL require the same five non-empty string fields and valid type in the designated JSON file. Outside the finalization window, initial and correction answers SHALL share at most three consumed terminal result attempts in each child. One ten-helper-call allowance SHALL span the entire logical reflection, including all whole attempts. Admitted helper-only responses SHALL not be classified as missing terminal results. Result writes SHALL spend no helper allowance and SHALL end without a post-write model acknowledgement. Correction instructions and safe diagnostics SHALL be in English.
-
-Cancellation SHALL take precedence over correction. An aborted response, including a partial or malformed file, SHALL not cause a correction prompt, invalid-response warning or new ordinary continuation. A cancelled attempt's late completion SHALL not spend another attempt or a fresh inquiry's allowance. New corrections SHALL remain private rather than native main-session steering messages. Already-submitted successful feedback SHALL retain native residual-work limits; background admission itself SHALL create no scheduling/wake slot.
+A correction after a normally completed invalid terminal result SHALL require the same five non-empty string fields and valid type in the designated JSON file. Outside the finalization window, initial and correction answers SHALL share at most three consumed terminal result attempts in each child. One ten-helper-call allowance SHALL span the entire logical reflection, including all whole attempts. Admitted helper-only responses SHALL not be classified as missing terminal results.
 
 #### Scenario: Reask wording matches the initial contract
 - **WHEN** a correction prompt is rendered for a non-cancelled inquiry
@@ -40,8 +38,19 @@ Cancellation SHALL take precedence over correction. An aborted response, includi
 - **WHEN** the first child uses eight evidence calls and then fails
 - **THEN** the replacement may execute at most two more evidence calls and may still `write` the result alone at zero.
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Result writes SHALL spend no helper allowance and SHALL end without a post-write model acknowledgement.
+- **AND** Correction instructions and safe diagnostics SHALL be in English.
+- **AND** Cancellation SHALL take precedence over correction.
+- **AND** An aborted response, including a partial or malformed file, SHALL not cause a correction prompt, invalid-response warning or new ordinary continuation.
+- **AND** A cancelled attempt's late completion SHALL not spend another attempt or a fresh inquiry's allowance.
+- **AND** New corrections SHALL remain private rather than native main-session steering messages.
+- **AND** Already-submitted successful feedback SHALL retain native residual-work limits; background admission itself SHALL create no scheduling/wake slot.
+
 ### Requirement: Provider failures stay outside result correction
-An assistant with `stopReason: "error"` SHALL remain a provider failure, not a missing or invalid file result. It SHALL add no ordinary/cooldown loop, terminal result attempt or helper execution charge merely by failing. Supported native retry eligibility, stop reason and error classification SHALL remain intact inside the private profile; failure classification SHALL not depend on error-text matching. Provider retries SHALL not become format correction or public/main-session fallback. Already executed helpers remain charged for their actual execution. Native retry behavior required here SHALL be proved on the supported host before cutover; ambient extensions SHALL not be loaded into the child to synthesize it.
+An assistant with `stopReason: "error"` SHALL remain a provider failure, not a missing or invalid file result. It SHALL add no ordinary/cooldown loop, terminal result attempt or helper execution charge merely by failing. Supported native retry eligibility, stop reason and error classification SHALL remain intact inside the private profile; failure classification SHALL not depend on error-text matching. Provider retries SHALL not become format correction or public/main-session fallback.
 
 #### Scenario: Native retry succeeds
 - **GIVEN** a current private reflection receives repeated provider errors, including an error marked by `pi-retry`
@@ -55,10 +64,14 @@ An assistant with `stopReason: "error"` SHALL remain a provider failure, not a m
 - **THEN** that whole attempt fails without a plugin format correction, result, completion hook or ordinary continuation
 - **AND** the logical reflection may replace it if it has authority and remaining whole attempts; neither failure nor settlement adds an ordinary loop.
 
-### Requirement: Submitted arguments preserve the result data contract
-The designated result file SHALL contain one complete object with exactly five unique non-empty string fields: `type`, `reason`, `done`, `current_step` and `next_step`. Field names and type SHALL remain case-insensitive; duplicate names after case normalization, missing/extra fields, non-string values and empty trimmed values SHALL be rejected. Type SHALL be `NO_ISSUE` or `ROUTE_CORRECTION`. Serialized JSON payload SHALL not exceed 16,384 Unicode code points. Accepted strings SHALL be trimmed without XML entity decoding. These constraints SHALL be taught privately and enforced by the consumer validator, not a public tool schema.
+#### Scenario: Requirement statement continued
 
-Compatible unique field names SHALL normalize to lowercase and recognized type to uppercase. Validation SHALL not repair collisions, missing/unknown fields, non-string values, invalid types or overlong text and SHALL grant no authority by normalization alone. Reset, no-follow regular-file checks and current own-response association SHALL follow the shared private inquiry contract.
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Already executed helpers remain charged for their actual execution.
+- **AND** Native retry behavior required here SHALL be proved on the supported host before cutover; ambient extensions SHALL not be loaded into the child to synthesize it.
+
+### Requirement: Submitted arguments preserve the result data contract
+The designated result file SHALL contain one complete object with exactly five unique non-empty string fields: `type`, `reason`, `done`, `current_step` and `next_step`. Field names and type SHALL remain case-insensitive; duplicate names after case normalization, missing/extra fields, non-string values and empty trimmed values SHALL be rejected. Type SHALL be `NO_ISSUE` or `ROUTE_CORRECTION`. Serialized JSON payload SHALL not exceed 16,384 Unicode code points.
 
 #### Scenario: Valid case-insensitive arguments
 - **WHEN** a current private reflection writes five non-empty strings with mixed-case names/type and surrounding whitespace
@@ -76,10 +89,17 @@ Compatible unique field names SHALL normalize to lowercase and recognized type t
 - **WHEN** the current child requests its valid designated result write alone
 - **THEN** submission remains possible even though another helper cannot execute
 
-### Requirement: Invalid owned submissions stay in the bounded correction flow
-A normally completed terminal response belonging to the current private attempt SHALL count once as invalid when its designated file fails the data contract or its requested batch is forbidden. Safe diagnostics SHALL not echo raw invalid fields. The entire rejected batch SHALL be suppressed before effects; suppressed helpers SHALL not spend execution budget. Native schema/tool-error follow-ups SHALL not create uncounted responses. A missing, untouched, malformed or non-object terminal file SHALL also be invalid; an admitted helper-only response SHALL not be mistaken for terminal submission.
+#### Scenario: Requirement statement continued
 
-Correction SHALL retain one child and the original operation-wide helper allowance. Outside the finalization window, correction SHALL allow at most three consumed terminal answers per child. The result file SHALL be reset between terminal answers after prior admitted writes settle. A cancelled/stale, setup/filesystem or provider failure SHALL remain distinct. A valid result awaiting durable completion SHALL not return an intermediate handoff to the main model.
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Accepted strings SHALL be trimmed without XML entity decoding.
+- **AND** These constraints SHALL be taught privately and enforced by the consumer validator, not a public tool schema.
+- **AND** Compatible unique field names SHALL normalize to lowercase and recognized type to uppercase.
+- **AND** Validation SHALL not repair collisions, missing/unknown fields, non-string values, invalid types or overlong text and SHALL grant no authority by normalization alone.
+- **AND** Reset, no-follow regular-file checks and current own-response association SHALL follow the shared private inquiry contract.
+
+### Requirement: Invalid owned submissions stay in the bounded correction flow
+A normally completed terminal response belonging to the current private attempt SHALL count once as invalid when its designated file fails the data contract or its requested batch is forbidden. Safe diagnostics SHALL not echo raw invalid fields. The entire rejected batch SHALL be suppressed before effects; suppressed helpers SHALL not spend execution budget. Native schema/tool-error follow-ups SHALL not create uncounted responses.
 
 #### Scenario: Missing field is corrected inside the reflection
 - **GIVEN** a current non-aborted private terminal answer
@@ -98,8 +118,18 @@ Correction SHALL retain one child and the original operation-wide helper allowan
 - **THEN** failure cleanup follows the third answer without a fourth result request in that child
 - **AND** no result entry, hook or ordinary continuation is issued from that child.
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** A missing, untouched, malformed or non-object terminal file SHALL also be invalid; an admitted helper-only response SHALL not be mistaken for terminal submission.
+- **AND** Correction SHALL retain one child and the original operation-wide helper allowance.
+- **AND** Outside the finalization window, correction SHALL allow at most three consumed terminal answers per child.
+- **AND** The result file SHALL be reset between terminal answers after prior admitted writes settle.
+- **AND** A cancelled/stale, setup/filesystem or provider failure SHALL remain distinct.
+- **AND** A valid result awaiting durable completion SHALL not return an intermediate handoff to the main model.
+
 ### Requirement: Abort outcome takes precedence over response validation
-Invalid-response correction SHALL apply only to normally completed non-cancelled terminal attempts. Authoritative abort SHALL take precedence over file content or a pending validation error. The plugin SHALL not rewrite an aborted child response into normal success, dispatch partial calls, accept a staged file or spend correction allowance on cancellation. No main scheduling/wake is issued for an inquiry or private correction; already-submitted successful feedback SHALL not regain private file authority after cancellation.
+Invalid-response correction SHALL apply only to normally completed non-cancelled terminal attempts. Authoritative abort SHALL take precedence over file content or a pending validation error. The plugin SHALL not rewrite an aborted child response into normal success, dispatch partial calls, accept a staged file or spend correction allowance on cancellation.
 
 #### Scenario: Aborted response contains schema-invalid arguments
 - **GIVEN** an owned private response produces invalid result fields
@@ -119,6 +149,11 @@ Invalid-response correction SHALL apply only to normally completed non-cancelled
 - **THEN** authority is revoked and exact-child cancellation is requested immediately, including provider/helper abort signals
 - **AND** no correction or late file is accepted, and a fresh inquiry's budgets remain independent
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** No main scheduling/wake is issued for an inquiry or private correction; already-submitted successful feedback SHALL not regain private file authority after cancellation.
+
 ### Requirement: Reflection registers no decision-result function
 The watchdog SHALL register no specialized result function, including `ref` or a replacement structured-output tool, in ordinary or private work. The current designated file SHALL be the only new result transport. Ordinary startup context SHALL contain no result-function declaration or call-to-finish obligation. Historical result records SHALL remain readable without restoring callable authority. A foreign `ref` SHALL remain its owner's tool and SHALL not submit reflection results.
 
@@ -131,7 +166,7 @@ The watchdog SHALL register no specialized result function, including `ref` or a
 - **THEN** Reflect leaves it unchanged and its calls cannot stage or finalize reflection
 
 ### Requirement: Private prompts teach file submission
-Only private reflection/correction instructions SHALL teach the result-file path and five-field submission shape. They SHALL direct one designated write after any admitted helpers, with observations/persona voice inside the fields. Inherited declarations SHALL not imply execution permission. Helpers SHALL be limited to SDK `read`, `ls`, `grep`, `find` for local evidence, including the qualified parent session file; no third-party helpers, shell commands, network lookup or delegation SHALL execute. Prose, stdout, XML, public function arguments or another path SHALL not supply a result. A mixed helper/result batch SHALL not execute either effect. Missing/untouched/invalid terminal files SHALL follow the bounded correction contract.
+Only private reflection/correction instructions SHALL teach the result-file path and five-field submission shape. They SHALL direct one designated write after any admitted helpers, with observations/persona voice inside the fields. Inherited declarations SHALL not imply execution permission.
 
 #### Scenario: Prompt requires a file write
 - **WHEN** the private reflection prompt is built
@@ -145,8 +180,16 @@ Only private reflection/correction instructions SHALL teach the result-file path
 - **WHEN** a current terminal response prints valid-looking reflection XML without writing its result file
 - **THEN** it follows bounded invalid-result correction rather than recording a valid result
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Helpers SHALL be limited to SDK `read`, `ls`, `grep`, `find` for local evidence, including the qualified parent session file; no third-party helpers, shell commands, network lookup or delegation SHALL execute.
+- **AND** Prose, stdout, XML, public function arguments or another path SHALL not supply a result.
+- **AND** A mixed helper/result batch SHALL not execute either effect.
+- **AND** Missing/untouched/invalid terminal files SHALL follow the bounded correction contract.
+
 ### Requirement: Private reflection correction distinguishes submission failures
-The shared inquiry rejection reason SHALL distinguish known rejected submission rules from invalid result fields and direct the same child to the existing five-field reflection result written alone at its designated file. Corrections and safe diagnostics SHALL remain in English. They SHALL NOT echo raw arguments, malformed values or unintended paths. The adoption SHALL preserve Reflect's existing three whole attempts, three terminal answers per child, ten-call evidence allowance per operation, phase and warning policy, final exact-child evidence, and Pi/OMP result authority.
+The shared inquiry rejection reason SHALL distinguish known rejected submission rules from invalid result fields and direct the same child to the existing five-field reflection result written alone at its designated file. Corrections and safe diagnostics SHALL remain in English. They SHALL NOT echo raw arguments, malformed values or unintended paths.
 
 #### Scenario: Tool rejection and a missing field receive different feedback
 - **WHEN** a normally completed response mixes a write and a helper, or instead submits a file without `next_step`
@@ -156,6 +199,11 @@ The shared inquiry rejection reason SHALL distinguish known rejected submission 
 #### Scenario: Final execution failure on either supported host
 - **WHEN** all whole attempts fail and the current final attempt has a verified retained child session
 - **THEN** Pi and OMP retain existing failure and cleanup behavior, with the final preview bounded to two display rows and the full exact-child path separate.
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** The adoption SHALL preserve Reflect's existing three whole attempts, three terminal answers per child, ten-call evidence allowance per operation, phase and warning policy, final exact-child evidence, and Pi/OMP result authority.
 
 ### Requirement: Reflection finalization is separate from ordinary correction
 After exhausting evidence, the current reflection child SHALL get at most five result-only model rounds across the logical operation. These SHALL NOT count against ordinary correction attempts; a valid five-field result SHALL settle immediately, and exhausting the window SHALL return the last invalid result to the existing correction policy. Cancellation and execution failures SHALL retain precedence and SHALL NOT be treated as invalid window responses.

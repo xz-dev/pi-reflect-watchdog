@@ -52,8 +52,6 @@ When current main processes a real user message, it SHALL reset active time, act
 
 Reflect Watchdog SHALL recognize a main-run abort from Pi's authoritative aborted assistant outcome for that run, correlated with the current main and the branch boundary captured at run start. It SHALL NOT infer an abort merely from an Esc keystroke, idle observation, settlement, or historical aborted message. It SHALL preserve the aborted outcome during owned-message cleanup.
 
-A confirmed abort SHALL install dispatch inhibition and revoke the cancelled inquiry's authority before counter resets, domain notifications, or other reentrant observation. It SHALL reset the full activity counters without releasing inhibition. An aborted initial inquiry or correction attempt SHALL be cancelled, not classified as an invalid response requiring another attempt. A staged valid result that has not completed SHALL lose its completion authority. Already durably completed reports and effects SHALL NOT be rolled back. Provider failures SHALL remain governed by host-owned error retry behavior rather than being treated as user aborts.
-
 #### Scenario: Aborted terminal assistant resets counters
 - **GIVEN** the current main captured a branch boundary at run start
 - **AND** the new branch suffix ends with an assistant whose stop reason is `aborted`
@@ -99,6 +97,16 @@ A confirmed abort SHALL install dispatch inhibition and revoke the cancelled inq
 #### Scenario: Esc does not interrupt an agent run
 - **WHEN** Esc closes a dialog or is pressed while no agent run is aborted
 - **THEN** the keystroke alone neither cancels reflection state nor installs a post-abort hold
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** A confirmed abort SHALL install dispatch inhibition and revoke the cancelled inquiry's authority before counter resets, domain notifications, or other reentrant observation.
+- **AND** It SHALL reset the full activity counters without releasing inhibition.
+- **AND** An aborted initial inquiry or correction attempt SHALL be cancelled, not classified as an invalid response requiring another attempt.
+- **AND** A staged valid result that has not completed SHALL lose its completion authority.
+- **AND** Already durably completed reports and effects SHALL NOT be rolled back.
+- **AND** Provider failures SHALL remain governed by host-owned error retry behavior rather than being treated as user aborts.
 
 ### Requirement: Takeover clears stale automatic intent only
 
@@ -155,7 +163,7 @@ For an ordinary real user message without a main-run abort, the cycle reset SHAL
 
 Actual session replacement, reload, new-session creation, fork, or tree navigation SHALL clear both memory-only clocks. Loop values and cooldown SHALL be rebuilt through Pi APIs for the selected branch and applicable cycle windows. Ordinary entry append, compaction, or a changed leaf identifier caused by normal conversation SHALL NOT alone count as navigation.
 
-A cancelled navigation SHALL leave the existing accounting scope intact. Stale events or inquiries owned by a replaced scope SHALL not gain reflection authority in the new scope. The watchdog SHALL NOT rewrite either branch or persist elapsed clock values for restoration. These accounting resets SHALL NOT redefine the separately specified true-abort hold, its explicit-input re-entry, or the limitations of already-submitted native work.
+A cancelled navigation SHALL leave the existing accounting scope intact.
 
 #### Scenario: Select an earlier branch
 - **GIVEN** the current branch has elapsed time and valid loops beyond a fork point
@@ -183,13 +191,16 @@ A cancelled navigation SHALL leave the existing accounting scope intact. Stale e
 - **THEN** the memory clocks reset and the target branch loop view is rebuilt
 - **AND** navigation is not treated as an explicit re-entry signal
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Stale events or inquiries owned by a replaced scope SHALL not gain reflection authority in the new scope.
+- **AND** The watchdog SHALL NOT rewrite either branch or persist elapsed clock values for restoration.
+- **AND** These accounting resets SHALL NOT redefine the separately specified true-abort hold, its explicit-input re-entry, or the limitations of already-submitted native work.
+
 ### Requirement: Post-abort inhibition requires explicit user re-entry
 
-Within the active session runtime, post-abort inhibition SHALL remain in force until new explicit user input or a new user-invoked `/reflect` occurs. Timers, elapsed time, child activity, counter updates, legacy pause/resume notifications, background callbacks, and new agent runs initiated without user input SHALL NOT release it. Accounting and background tasks MAY continue under their existing rules, but SHALL NOT dispatch reflection while inhibited. Explicit re-entry SHALL reset counters before automatic evaluation so work accumulated during inhibition does not immediately force reflection.
-
-Working-state observation SHALL continue while inhibited. A valid child turn SHALL NOT submit or latch automatic reflection during the hold. `/cancel-reflect` and its shortcut SHALL remain withdrawal-only and SHALL NOT release inhibition.
-
-This hold SHALL apply to Reflect's own automation, not prevent Pi or another extension from running unrelated work. It SHALL NOT introduce a persistent lock setting, a timeout, or a new command; restoration of operational hold state across process restart or extension reload is outside this contract.
+Within the active session runtime, post-abort inhibition SHALL remain in force until new explicit user input or a new user-invoked `/reflect` occurs. Timers, elapsed time, child activity, counter updates, legacy pause/resume notifications, background callbacks, and new agent runs initiated without user input SHALL NOT release it. Accounting and background tasks MAY continue under their existing rules, but SHALL NOT dispatch reflection while inhibited.
 
 #### Scenario: Background work crosses a threshold after stop
 - **GIVEN** the user aborted main work and a child remains busy
@@ -224,11 +235,19 @@ This hold SHALL apply to Reflect's own automation, not prevent Pi or another ext
 - **THEN** only any plugin-pending manual request is withdrawn
 - **AND** inhibition remains active and unrelated ordinary work is not aborted
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Explicit re-entry SHALL reset counters before automatic evaluation so work accumulated during inhibition does not immediately force reflection.
+- **AND** Working-state observation SHALL continue while inhibited.
+- **AND** A valid child turn SHALL NOT submit or latch automatic reflection during the hold.
+- **AND** `/cancel-reflect` and its shortcut SHALL remain withdrawal-only and SHALL NOT release inhibition.
+- **AND** This hold SHALL apply to Reflect's own automation, not prevent Pi or another extension from running unrelated work.
+- **AND** It SHALL NOT introduce a persistent lock setting, a timeout, or a new command; restoration of operational hold state across process restart or extension reload is outside this contract.
+
 ### Requirement: Cancellation distinguishes plugin work from native residue
 
 The watchdog SHALL prevent new plugin-issued reflection, correction, and continuation submissions from cancelled work and SHALL reject its result and completion authority. Work already accepted by the host before cancellation is outside the plugin withdrawal guarantee: native slots or deferred actions can later cause ordinary provider requests, costs, or ordinary tool effects. Cancellation SHALL NOT imply selective native retraction or zero extra provider requests.
-
-Exact owned cancelled inquiry/correction prompts, function calls, and tool results SHALL be folded from subsequent ordinary context without erasing historical sessions or losing, duplicating, or reordering unrelated text, images, or extension messages. Residual native work SHALL NOT restore old reflection authority or release post-abort inhibition. Already durably completed reports and published hooks SHALL remain historical effects without repeat publication.
 
 #### Scenario: Cancelled native slot still drives an ordinary request
 - **GIVEN** the host accepted an inquiry before main abort cancelled its authority
@@ -247,3 +266,10 @@ Exact owned cancelled inquiry/correction prompts, function calls, and tool resul
 - **WHEN** child turns, counter updates, or repeated settlement observations occur
 - **THEN** Reflect submits no new inquiry, correction, or continuation
 - **AND** the native-residue limit is not permission to create another plugin request
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Exact owned cancelled inquiry/correction prompts, function calls, and tool results SHALL be folded from subsequent ordinary context without erasing historical sessions or losing, duplicating, or reordering unrelated text, images, or extension messages.
+- **AND** Residual native work SHALL NOT restore old reflection authority or release post-abort inhibition.
+- **AND** Already durably completed reports and published hooks SHALL remain historical effects without repeat publication.

@@ -8,7 +8,7 @@ Give Reflect users inspectable local session evidence for final private reflecti
 
 ### Requirement: Reflect retains exact-child evidence for final inquiry failure
 
-Reflect SHALL follow the evidence-retention guarantees of the Continue-owned joint `watchdog-inquiry-diagnostics` contract for current terminal private-inquiry execution failures and exhausted invalid-result corrections, while applying this specification's Reflect-specific last-error notice rules. The failed child's existing native JSONL SHALL survive operation cleanup and normal extension teardown, retaining available partial history when a response cannot finish. The main session or another child's session SHALL NOT be substituted. A setup failure after a known fork file was created SHALL retain and disclose that file when availability can be verified; setup before file creation SHALL be reported as lacking a private session.
+Reflect SHALL follow the evidence-retention guarantees of the Continue-owned joint `watchdog-inquiry-diagnostics` contract for current terminal private-inquiry execution failures and exhausted invalid-result corrections, while applying this specification's Reflect-specific last-error notice rules. The failed child's existing native JSONL SHALL survive operation cleanup and normal extension teardown, retaining available partial history when a response cannot finish.
 
 #### Scenario: Reflection exhausts result corrections
 - **WHEN** a current private reflection exhausts its allowed invalid-result attempts
@@ -20,9 +20,15 @@ Reflect SHALL follow the evidence-retention guarantees of the Continue-owned joi
 - **THEN** its available private history is retained
 - **AND** failure before a complete final response does not require discarding the file
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** The main session or another child's session SHALL NOT be substituted.
+- **AND** A setup failure after a known fork file was created SHALL retain and disclose that file when availability can be verified; setup before file creation SHALL be reported as lacking a private session.
+
 ### Requirement: Reflect exposes terminal execution and validation failure paths once
 
-Reflect SHALL explicitly notify the user if the current logical reflection fails after its final whole attempt ends in execution failure or exhausted invalid results. The operation SHALL emit at most one human-only retention/path notice, combined with its terminal warning, with Reflect identity, the host-owned failure summary, the last available error preview and the full copyable absolute session path verified for the final attempt. Setup failures SHALL use the same preview behavior. When the final attempt has no session or its retention cannot be verified, the notice SHALL state that evidence is unavailable with a bounded safe reason. It SHALL NOT invent a path, substitute the parent or a prior child, claim an unverified file was saved or replace the original failure with an evidence error. Recovery SHALL NOT produce a terminal notice.
+Reflect SHALL explicitly notify the user if the current logical reflection fails after its final whole attempt ends in execution failure or exhausted invalid results. The operation SHALL emit at most one human-only retention/path notice, combined with its terminal warning, with Reflect identity, the host-owned failure summary, the last available error preview and the full copyable absolute session path verified for the final attempt. Setup failures SHALL use the same preview behavior.
 
 #### Scenario: Shared inquiry returns an execution failure
 - **WHEN** a current reflection exhausts whole retries and its last execution failure has an accessible private session JSONL and provider error
@@ -44,11 +50,16 @@ Reflect SHALL explicitly notify the user if the current logical reflection fails
 - **THEN** the one terminal warning includes the last validation error preview and final session evidence information
 - **AND** it does not concatenate earlier validation errors or emit a second terminal notice
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** When the final attempt has no session or its retention cannot be verified, the notice SHALL state that evidence is unavailable with a bounded safe reason.
+- **AND** It SHALL NOT invent a path, substitute the parent or a prior child, claim an unverified file was saved or replace the original failure with an evidence error.
+- **AND** Recovery SHALL NOT produce a terminal notice.
+
 ### Requirement: Reflect displays only the last error within two terminal rows
 
 A terminal failure notice SHALL include at most one `Last error:` preview from the current operation's final failure. It SHALL NOT select an earlier retry error, an inherited parent-session error or an unrelated helper error. When final error text is missing or blank, the notice SHALL omit the preview and keep the existing failure summary and evidence information.
-
-The preview SHALL display the error as ordinary text in its original order rather than replacing it with a summary or category; only normal terminal text layout and truncation SHALL be applied. Including its label and truncation indicator, it SHALL occupy at most two display rows at the terminal width sampled when the notice is emitted, accounting for the notification area's horizontal padding. Width SHALL be measured in terminal display columns rather than string length. Text beyond the second row SHALL be omitted with an ellipsis fitting inside that row. Existing line breaks SHALL not bypass the two-row bound. If terminal width is unavailable or invalid, formatting SHALL use an 80-column terminal fallback. The existing summary and full copyable evidence path SHALL remain outside the error preview's two-row budget; error truncation SHALL NOT truncate the path or rewrite the retained JSONL. This feature SHALL NOT add live resize handling for previously emitted notices.
 
 #### Scenario: Final provider error is immediately visible
 - **WHEN** a current reflection fails with `openai-api-extension API error (400): {"code":"model_not_found","message":"unknown provider for model aihub/gpt-6.1-sol","type":"upstream_error"}`
@@ -82,6 +93,18 @@ The preview SHALL display the error as ordinary text in its original order rathe
 - **THEN** the notice preserves the existing failure summary and session evidence information without a `Last error:` section
 - **AND** Reflect does not search earlier history for a replacement error
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** The preview SHALL display the error as ordinary text in its original order rather than replacing it with a summary or category; only normal terminal text layout and truncation SHALL be applied.
+- **AND** Including its label and truncation indicator, it SHALL occupy at most two display rows at the terminal width sampled when the notice is emitted, accounting for the notification area's horizontal padding.
+- **AND** Width SHALL be measured in terminal display columns rather than string length.
+- **AND** Text beyond the second row SHALL be omitted with an ellipsis fitting inside that row.
+- **AND** Existing line breaks SHALL not bypass the two-row bound.
+- **AND** If terminal width is unavailable or invalid, formatting SHALL use an 80-column terminal fallback.
+- **AND** The existing summary and full copyable evidence path SHALL remain outside the error preview's two-row budget; error truncation SHALL NOT truncate the path or rewrite the retained JSONL.
+- **AND** This feature SHALL NOT add live resize handling for previously emitted notices.
+
 ### Requirement: Reflect excludes recovery and cancellation from final-failure notices
 
 A successful reflection, including one recovered by allowed result corrections or native transport retries, SHALL NOT trigger the new session-path notice. Existing per-invalid-attempt warnings SHALL remain unchanged. Abort/withdrawal, user takeover, shutdown and stale operations SHALL NOT be reclassified as failures for this feature. Existing currentness/ownership checks SHALL qualify notification immediately before it is delivered.
@@ -98,7 +121,7 @@ A successful reflection, including one recovered by allowed result corrections o
 
 ### Requirement: Reflect diagnostics preserve isolation and slot release
 
-The failure notice, including the last error preview, path and evidence-availability information, SHALL remain human-only, outside reflection reports, feedback/steering, model-bound context and completion hooks. The bounded last-error preview is an explicit exception to the prohibition on displaying provider or exception text: text already contained in the final error SHALL be eligible for display without an additional Reflect-specific redaction or classification layer. Reflect SHALL NOT separately copy private assistant responses, thinking, tool arguments or transcript excerpts into the notice. Retained JSONL SHALL remain local with no automatic upload or expanded access permissions. Failed inquiries SHALL still publish no successful reflection result, completion hook or continuation. Error formatting, evidence verification or notification failure SHALL NOT prevent slot release, alter helper/response allowances, schedule another reflection or restore execution authority. Existing temporary result cleanup and successful-session storage behavior SHALL remain unchanged; this feature SHALL NOT introduce automatic diagnostic expiry or replay on restart.
+The failure notice, including the last error preview, path and evidence-availability information, SHALL remain human-only, outside reflection reports, feedback/steering, model-bound context and completion hooks. The bounded last-error preview is an explicit exception to the prohibition on displaying provider or exception text: text already contained in the final error SHALL be eligible for display without an additional Reflect-specific redaction or classification layer.
 
 #### Scenario: Failed reflection contains sensitive history
 - **WHEN** a reflection fails after inheriting private user history or reading local evidence
@@ -120,3 +143,12 @@ The failure notice, including the last error preview, path and evidence-availabi
 - **WHEN** Reflect reloads while a failed private-session JSONL remains on disk
 - **THEN** the evidence remains available for user inspection
 - **AND** Reflect does not resume that inquiry or replay its result merely because the file exists
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Reflect SHALL NOT separately copy private assistant responses, thinking, tool arguments or transcript excerpts into the notice.
+- **AND** Retained JSONL SHALL remain local with no automatic upload or expanded access permissions.
+- **AND** Failed inquiries SHALL still publish no successful reflection result, completion hook or continuation.
+- **AND** Error formatting, evidence verification or notification failure SHALL NOT prevent slot release, alter helper/response allowances, schedule another reflection or restore execution authority.
+- **AND** Existing temporary result cleanup and successful-session storage behavior SHALL remain unchanged; this feature SHALL NOT introduce automatic diagnostic expiry or replay on restart.

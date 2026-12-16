@@ -18,7 +18,7 @@ The same distributable SHALL load exactly one watchdog on Pi or OMP without inst
 - **THEN** the commands, counters, stored reports and private execution work without OMP installed or a data migration
 
 ### Requirement: Configuration and presentation belong to the active host
-On OMP, the watchdog SHALL merge built-ins, the active OMP agent directory's `pi-reflect-watchdog.json`, then the project `.omp/pi-reflect-watchdog.json` if the host reports project trust. It SHALL NOT read Pi's global or project configuration as a fallback. Command behavior, withdrawal of plugin-pending requests, idle Escape takeover, and the privacy and placement rules of `watchdog-background-status` SHALL be preserved using the host's supported surfaces. RPC status SHALL be plain text; hosts without a TUI SHALL NOT require a terminal widget.
+On OMP, the watchdog SHALL merge built-ins, the active OMP agent directory's `pi-reflect-watchdog.json`, then the project `.omp/pi-reflect-watchdog.json` if the host reports project trust. It SHALL NOT read Pi's global or project configuration as a fallback. Command behavior, withdrawal of plugin-pending requests, idle Escape takeover, and the privacy and placement rules of `watchdog-background-status` SHALL be preserved using the host's supported surfaces.
 
 #### Scenario: Project and global settings differ
 - **WHEN** a trusted OMP project overrides one limit and another limit exists only in the active OMP profile
@@ -29,6 +29,11 @@ On OMP, the watchdog SHALL merge built-ins, the active OMP agent directory's `pi
 - **WHEN** a second manual request is pending and the user withdraws it with `/cancel-reflect` or its enabled effective shortcut
 - **THEN** only that pending request is withdrawn and the existing private operation continues
 - **AND** the TUI's single below-editor row or RPC's plain status exposes no private prompt, result path or tool arguments
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** RPC status SHALL be plain text; hosts without a TUI SHALL NOT require a terminal widget.
 
 ### Requirement: OMP contributes only qualified live completions
 On OMP the watchdog SHALL apply `turn-end-reflection` plus existing branch, cooldown, and active-time rules. A completion SHALL be one unique persisted assistant entry and, for tools, its complete results; replays, retries, failures, private turns, and idle or timer notices SHALL NOT count. Main completion SHALL only account. Admission SHALL occur only at a real ordinary main `turn_start`. A child's completion SHALL decide immediately and SHALL add all loops, not root loops.

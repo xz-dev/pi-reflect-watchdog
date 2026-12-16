@@ -7,7 +7,7 @@ Run reflection in a background private fork from a qualified trigger-time source
 ## Requirements
 
 ### Requirement: Reflection uses the shared private execution contract
-Each logical reflection SHALL hold one slot and may use up to three sequential whole attempts through `pi-extension-utils/private-inquiry`: one initial attempt and at most two immediate replacements. An attempt that reaches fork SHALL use its own child and result location; a replacement SHALL start only after prior cleanup. All attempts SHALL inherit the captured parent's selected provider/model/thinking and full effective context under native compaction/exclusions and legacy folding. No alternate model or fresh/pruned conversation SHALL replace an unavailable fork. Runtime setup errors, typed execution failures, exhausted result correction and unexpected inquiry throws SHALL be eligible before publication, without classification by error text. Accepted decisions, abort, staleness and cancellation SHALL stop replacement. Reflect SHALL require Pi>=1.3.0 without upgrading global Pi.
+Each logical reflection SHALL hold one slot and may use up to three sequential whole attempts through `pi-extension-utils/private-inquiry`: one initial attempt and at most two immediate replacements. An attempt that reaches fork SHALL use its own child and result location; a replacement SHALL start only after prior cleanup. All attempts SHALL inherit the captured parent's selected provider/model/thinking and full effective context under native compaction/exclusions and legacy folding.
 
 #### Scenario: Selected model differs from default
 - **WHEN** reflection is admitted from a non-default model/thinking selection
@@ -26,8 +26,16 @@ Each logical reflection SHALL hold one slot and may use up to three sequential w
 - **WHEN** an earlier attempt is draining at the time a reflection is cancelled or becomes stale
 - **THEN** no successor starts and neither child events nor an obsolete result can authorize publication.
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** No alternate model or fresh/pruned conversation SHALL replace an unavailable fork.
+- **AND** Runtime setup errors, typed execution failures, exhausted result correction and unexpected inquiry throws SHALL be eligible before publication, without classification by error text.
+- **AND** Accepted decisions, abort, staleness and cancellation SHALL stop replacement.
+- **AND** Reflect SHALL require Pi>=1.3.0 without upgrading global Pi.
+
 ### Requirement: Trigger-time source capture precedes non-blocking execution
-Admission SHALL freeze native session/owner/cycle identity, active ancestry, selected execution state and source anchor before asynchronous child setup. The anchor SHALL be the latest replayable persisted entry at trigger time. An open assistant tool batch SHALL be excluded while full ancestry to the anchor is retained. Capture SHALL not wait for parent settlement/tool completion, observe later parent work, or fabricate a fresh context. The inquiry SHALL reserve no native steering slot and send no main scheduling/wake message. Parent work SHALL continue normally while the private child runs.
+Admission SHALL freeze native session/owner/cycle identity, active ancestry, selected execution state and source anchor before asynchronous child setup. The anchor SHALL be the latest replayable persisted entry at trigger time. An open assistant tool batch SHALL be excluded while full ancestry to the anchor is retained. Capture SHALL not wait for parent settlement/tool completion, observe later parent work, or fabricate a fresh context.
 
 #### Scenario: Trigger during parent generation
 - **WHEN** a manual or participating-child trigger is admitted while main is generating
@@ -43,8 +51,14 @@ Admission SHALL freeze native session/owner/cycle identity, active ancestry, sel
 - **WHEN** main appends more ordinary work after admission but before child creation finishes
 - **THEN** the child still receives the frozen trigger-time source, not the later leaf
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** The inquiry SHALL reserve no native steering slot and send no main scheduling/wake message.
+- **AND** Parent work SHALL continue normally while the private child runs.
+
 ### Requirement: Source currentness tolerates ordinary progress but rejects takeover
-A candidate SHALL remain associated with its captured point. Same-ancestry ordinary assistant/tool appends, native compaction and owned context-excluded metadata SHALL not alone make it stale. Reflect SHALL revoke authority on owner/session/cycle replacement, branch-navigation intent/change, source anchor leaving active ancestry, owning abort/shutdown, fresh interactive/RPC input, or a newly queued/delivered non-owned main user message after capture. User-role invalidation SHALL not release the abort hold or assert human authorization. Currentness SHALL be checked before correction and before durable publication; shared terminal acceptance SHALL also use the supplied guard. These checks SHALL be backstops: every observed revocation SHALL synchronously retire authority and immediately signal exact-child provider/helper cancellation rather than waiting for stale completion.
+A candidate SHALL remain associated with its captured point. Same-ancestry ordinary assistant/tool appends, native compaction and owned context-excluded metadata SHALL not alone make it stale. Reflect SHALL revoke authority on owner/session/cycle replacement, branch-navigation intent/change, source anchor leaving active ancestry, owning abort/shutdown, fresh interactive/RPC input, or a newly queued/delivered non-owned main user message after capture.
 
 #### Scenario: Parent makes ordinary progress
 - **WHEN** main finishes another ordinary tool/assistant turn on the captured ancestry without takeover
@@ -70,6 +84,13 @@ A candidate SHALL remain associated with its captured point. Same-ancestry ordin
 - **THEN** the next lifecycle/session observation or currentness checkpoint cancels the operation
 - **AND** no guarantee of detecting an unobservable mutation before that observation is claimed
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** User-role invalidation SHALL not release the abort hold or assert human authorization.
+- **AND** Currentness SHALL be checked before correction and before durable publication; shared terminal acceptance SHALL also use the supplied guard.
+- **AND** These checks SHALL be backstops: every observed revocation SHALL synchronously retire authority and immediately signal exact-child provider/helper cancellation rather than waiting for stale completion.
+
 ### Requirement: Private work is isolated from ordinary delivery and loops
 Private prompts, corrections, helper calls/results, result path/raw file and thinking SHALL remain out of main visible/provider/summary context. Owned child turns SHALL not count as ordinary root/all/cooldown loops or trigger another reflection. Exact-child official working observations SHALL still contribute actual active time. Parent and unrelated child work, including Continue, SHALL remain visible under their own identities.
 
@@ -78,7 +99,7 @@ Private prompts, corrections, helper calls/results, result path/raw file and thi
 - **THEN** their activity/cancellation identities remain distinct and parent ordinary loops are not suppressed
 
 ### Requirement: Only a current durable result authorizes feedback
-Reflect SHALL durably record its existing result and completion marker before one hook and exactly one ordinary continuation. Existing report body, automatic-assistant/manual-user feedback roles and separate two-line continuation signal SHALL remain unchanged. A valid durable result SHALL be steered promptly when main is busy, or delivered with turn triggering when idle. Failed, missing, cancelled or stale outcomes SHALL inject nothing and create no parent request. Recovery SHALL restore history only; temporary files SHALL never be restart authority or receipts.
+Reflect SHALL durably record its existing result and completion marker before one hook and exactly one ordinary continuation. Existing report body, automatic-assistant/manual-user feedback roles and separate two-line continuation signal SHALL remain unchanged. A valid durable result SHALL be steered promptly when main is busy, or delivered with turn triggering when idle. Failed, missing, cancelled or stale outcomes SHALL inject nothing and create no parent request.
 
 #### Scenario: Result completes while parent is busy
 - **WHEN** a current valid result and completion marker are durable
@@ -93,6 +114,11 @@ Reflect SHALL durably record its existing result and completion marker before on
 - **WHEN** execution fails, exhausts invalid results, is cancelled or becomes stale
 - **THEN** no main message, completion hook or parent request is created
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Recovery SHALL restore history only; temporary files SHALL never be restart authority or receipts.
+
 ### Requirement: Stale cleanup preserves accounting without self-triggering
 Automatic admission SHALL retain its reminder-boundary reset even if the child later becomes stale. Fresh explicit takeover SHALL retain the full-cycle reset. A stale drop SHALL NOT roll back admission, reset accrued parent work, add completion or cooldown records, latch intent, reevaluate thresholds, or launch a replacement. Only a later ordinary main turn start or a fresh valid participating-child completion that meets current thresholds and cooldown SHALL admit another automatic inquiry.
 
@@ -106,12 +132,17 @@ Automatic admission SHALL retain its reminder-boundary reset even if the child l
 - **THEN** cleanup and main completion do not evaluate the threshold or reserve another inquiry.
 
 ### Requirement: Cancellation remains exact and preserves abort hold
-Owning main abort, directed private cancellation, source/ownership replacement and shutdown SHALL revoke authority before exact-child cancellation/drain. Aborted outcomes SHALL not become format correction. Existing abort reset, discarded plugin-pending requests and explicit-input release rules SHALL remain intact. `/cancel-reflect` SHALL withdraw only plugin-pending requests, not an active child. Cleanup SHALL not abort unrelated parent work. Already-submitted successful feedback SHALL retain native residual-work limits, without new retraction guarantees.
+Owning main abort, directed private cancellation, source/ownership replacement and shutdown SHALL revoke authority before exact-child cancellation/drain. Aborted outcomes SHALL not become format correction. Existing abort reset, discarded plugin-pending requests and explicit-input release rules SHALL remain intact. `/cancel-reflect` SHALL withdraw only plugin-pending requests, not an active child. Cleanup SHALL not abort unrelated parent work.
 
 #### Scenario: Cancellation races a staged result
 - **WHEN** authority is revoked before both completion records are durable
 - **THEN** staged content cannot produce correction, report, hook or continuation
 - **AND** exact child work drains without cancelling unrelated main work
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Already-submitted successful feedback SHALL retain native residual-work limits, without new retraction guarantees.
 
 ### Requirement: OMP selects a private SDK child for the shared inquiry
 On supported OMP sessions, each child created by the shared private execution contract SHALL be a private, in-process OMP SDK child. The Pi version floor and existing Pi private runtime apply to Pi, not to OMP. The OMP adapter SHALL preserve the shared contract's selected provider/model/thinking, full effective context, result validation, currentness and publication rules. It SHALL NOT start a public task worker, an advisor or a headless fallback, or define additional retry attempts.
@@ -121,7 +152,7 @@ On supported OMP sessions, each child created by the shared private execution co
 - **THEN** only the shared validator and existing currentness and durable publication checks can authorize feedback; child prose, stdout and inherited assistant entries cannot
 
 ### Requirement: OMP private forks never retarget the parent
-From admission to cleanup, private execution SHALL leave the live parent's session identity, storage destination and branch navigation untouched. The distinct child SHALL see the effective ancestry through the captured replayable anchor but not later ordinary parent appends. Its private prompts, tool traffic, corrections and unaccepted output SHALL remain outside the parent's branch, UI and provider context. The same isolation SHALL hold on setup failure, cancellation and disposal. Parent or unrelated agent work SHALL NOT wait for the private model or be aborted on its behalf.
+From admission to cleanup, private execution SHALL leave the live parent's session identity, storage destination and branch navigation untouched. The distinct child SHALL see the effective ancestry through the captured replayable anchor but not later ordinary parent appends. Its private prompts, tool traffic, corrections and unaccepted output SHALL remain outside the parent's branch, UI and provider context. The same isolation SHALL hold on setup failure, cancellation and disposal.
 
 #### Scenario: Parent and child append independently
 - **GIVEN** a main session with a replayable anchor and an inquiry admitted at that anchor
@@ -133,8 +164,13 @@ From admission to cleanup, private execution SHALL leave the live parent's sessi
 - **WHEN** provider setup fails or the owner revokes authority before the first private result
 - **THEN** the parent can append its next ordinary reply to the original session without repair, and no private result, hook or continuation is published
 
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Parent or unrelated agent work SHALL NOT wait for the private model or be aborted on its behalf.
+
 ### Requirement: OMP private tools cannot escape the evidence profile
-The OMP child SHALL be restricted to the existing read-only evidence profile and a guarded write to the single designated result file. Same-child corrections SHALL share the existing ten executed-helper allowance. Public tools, nested agents, shell execution, ambient extensions and general filesystem writes SHALL NOT become available through SDK defaults. A child that cannot be constrained SHALL NOT receive an inquiry prompt. Both OMP and Pi SHALL settle the last admitted helper batch before prompting for a result-only response in the current child.
+The OMP child SHALL be restricted to the existing read-only evidence profile and a guarded write to the single designated result file. Same-child corrections SHALL share the existing ten executed-helper allowance. Public tools, nested agents, shell execution, ambient extensions and general filesystem writes SHALL NOT become available through SDK defaults. A child that cannot be constrained SHALL NOT receive an inquiry prompt.
 
 #### Scenario: Child requests a disallowed action
 - **WHEN** a private response attempts a write outside the designated result file, a shell command or a nested task
@@ -144,3 +180,8 @@ The OMP child SHALL be restricted to the existing read-only evidence profile and
 - **WHEN** the child uses its tenth evidence call without submitting a result
 - **THEN** the next request explicitly instructs it to write the result now using the collected evidence
 - **AND** only the designated result write is offered; no further evidence helper executes.
+
+#### Scenario: Requirement statement continued
+
+- **WHEN** the conditions already stated for this requirement hold
+- **THEN** Both OMP and Pi SHALL settle the last admitted helper batch before prompting for a result-only response in the current child.
