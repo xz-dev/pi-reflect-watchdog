@@ -1142,6 +1142,58 @@ test("one reflection publishes only the third attempt after setup and provider f
 	await pi.emit("session_shutdown", {}, ctx);
 });
 
+test("a fork size limit pauses automatic reflection for that prefix, not a manual request", async () => {
+	const { pi, ctx, domain, privateInquiry } = install({
+		limits: { rootLoopLimit: 1, allLoopLimit: 100 },
+	});
+	await pi.emit("session_start", {}, ctx);
+	const first = await triggerAutoReflection(pi, ctx, privateInquiry);
+	const limited = {
+		kind: "execution-error",
+		stage: "setup",
+		forkSizeLimit: true,
+		error: "fork failed",
+	};
+	first.resolve(limited);
+	await flushAsync();
+	ctx.setIdle(false);
+	await pi.emit("agent_start", {}, ctx);
+	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	await pi.emit("turn_start", {}, ctx);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 1);
+	assert.equal(
+		ctx.notifications.filter((s) => s.startsWith("Reflection failed:")).length,
+		1,
+	);
+	const original = ctx.sessionManager.getBranch();
+	ctx.setBranch([ordinaryLoop("different-prefix")]);
+	await pi.emit("session_tree", { oldLeafId: "a", newLeafId: "b" }, ctx);
+	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	const secondAnchor = ctx.sessionManager.getLeafId();
+	await pi.emit("turn_start", {}, ctx);
+	const second = await pendingReflection(privateInquiry);
+	assert.equal(privateInquiry.calls.length, 2);
+	assert.notEqual(second, first);
+	assert.equal(second.options.fork.anchorId, secondAnchor);
+	second.resolve(limited);
+	await flushAsync();
+	ctx.setBranch(original);
+	await pi.emit("session_tree", { oldLeafId: "b", newLeafId: "a" }, ctx);
+	await pi.emit("turn_end", turnEnd("stop"), ctx);
+	const resets = domain.resetWrites;
+	await pi.emit("turn_start", {}, ctx);
+	await flushAsync();
+	assert.equal(domain.resetWrites, resets);
+	assert.equal(privateInquiry.calls.length, 2);
+	await pi.commands[0]?.handler("explicit retry", ctx);
+	await flushAsync();
+	assert.equal(privateInquiry.calls.length, 3);
+	assert.match(lastPrompt(privateInquiry), /explicit retry/);
+	await settleDecision(privateInquiry);
+	await pi.emit("session_shutdown", {}, ctx);
+});
+
 test("three failed whole attempts publish only the final diagnostic", async () => {
 	const driver = createReflectionDriver({ exerciseWholeRetries: true });
 	const { pi, ctx } = install({

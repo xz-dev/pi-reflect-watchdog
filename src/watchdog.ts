@@ -318,6 +318,7 @@ interface Runtime {
 	scopeRevision: number;
 	manualQueue: PendingReflection[];
 	activeReflection?: ActiveReflection;
+	oversizedAnchors: Map<string | null, Set<string>>;
 	privateRuntime?: PrivateRuntime;
 	privateRuntimePromise?: Promise<PrivateRuntime>;
 	privateInquiry: PrivateInquiryServices;
@@ -896,6 +897,12 @@ function considerAutomaticReflection(
 	if (thresholds.taskMs >= runtime.config.taskMinutes * 60_000)
 		reasons.push("TASK_TIME_LIMIT");
 	if (reasons.length === 0) return;
+	const blocked = runtime.oversizedAnchors.get(runtime.sessionId);
+	if (
+		blocked &&
+		runtime.ctx?.sessionManager.getBranch().some((e) => blocked.has(e.id))
+	)
+		return;
 	const skip = currentCooldown(runtime).skipAutomatic;
 	if (!skip && runtime.ctx !== null) {
 		try {
@@ -1657,6 +1664,12 @@ async function runPrivateReflection(
 			};
 			const ctx = runtime.ctx;
 			if (ctx === null || !isCurrent()) return;
+			const blocked = runtime.oversizedAnchors.get(runtime.sessionId);
+			if (blocked) {
+				for (const entry of ctx.sessionManager.getBranch())
+					blocked.delete(entry.id);
+				if (!blocked.size) runtime.oversizedAnchors.delete(runtime.sessionId);
+			}
 			const append = () => {
 				runtime.pi.appendEntry(REFLECTION_RESULT_ENTRY, outcome);
 				runtime.pi.appendEntry(REFLECTION_COMPLETED_ENTRY, active.correlation);
@@ -1685,15 +1698,23 @@ async function runPrivateReflection(
 				result.kind === "execution-error") &&
 			isCurrent() &&
 			runtime.ctx !== null
-		)
+		) {
+			if (result.kind === "execution-error" && result.forkSizeLimit) {
+				const anchors =
+					runtime.oversizedAnchors.get(runtime.sessionId) ?? new Set<string>();
+				anchors.add(active.anchorId);
+				runtime.oversizedAnchors.set(runtime.sessionId, anchors);
+			}
 			notifyReflectionFailure(
 				runtime.host,
 				runtime.ctx,
 				result.kind === "decision-failed"
 					? "the private reflection exhausted its result corrections"
-					: result.stage === "setup"
-						? "the private reflection failed during setup"
-						: "the private reflection ended in an execution error",
+					: result.forkSizeLimit
+						? "fork size limit reached; automatic reflection paused on this branch. Retry with /reflect"
+						: result.stage === "setup"
+							? "the private reflection failed during setup"
+							: "the private reflection ended in an execution error",
 				result.session,
 				result.kind === "decision-failed" &&
 					result.rejection &&
@@ -1701,6 +1722,7 @@ async function runPrivateReflection(
 					? describeInquiryRejection(result.rejection)
 					: result.error,
 			);
+		}
 	} catch (error) {
 		// A thrown boundary error carries no verified child evidence: report
 		// the failure honestly with a fixed summary, its own ordinary
@@ -2054,6 +2076,7 @@ export function createHostWatchdog(
 			sessionId: null,
 			scopeRevision: 0,
 			manualQueue: [],
+			oversizedAnchors: new Map(),
 			privateInquiry,
 			reflectionSequence: 0,
 			abortSettlementPending: false,
