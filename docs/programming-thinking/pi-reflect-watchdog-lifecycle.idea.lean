@@ -1336,6 +1336,8 @@ structure FreshDecisionState where
   currentMain : Bool := true
   held : Bool := false
   outstanding : Bool := false
+  -- The active branch contains the fork anchor this attachment remembers for this session.
+  oversizedPrefix : Bool := false
   root : Nat := 0
   all : Nat := 0
   task : Nat := 0
@@ -1349,7 +1351,7 @@ structure FreshDecisionState where
   deriving Repr, DecidableEq
 
 def decideFresh (s : FreshDecisionState) (fresh : Bool) : FreshDecisionState :=
-  if fresh && s.currentMain && !s.held && !s.outstanding &&
+  if fresh && s.currentMain && !s.held && !s.outstanding && !s.oversizedPrefix &&
       (s.root >= s.rootLimit || s.all >= s.allLimit || s.task >= s.taskLimit) then
     { s with
       root := 0
@@ -1360,11 +1362,12 @@ def decideFresh (s : FreshDecisionState) (fresh : Bool) : FreshDecisionState :=
       submissions := s.submissions + (if s.cooldown then 0 else 1) }
   else s
 
--- Universal guards forbid hold/repair/outstanding dispatch; busy state never adds a barrier and cooldown consumes without latching.
+-- Repair, hold, outstanding work and oversized prefixes leave automatic dispatch and reminder counters unchanged.
 theorem fresh_guards (s : FreshDecisionState) :
     decideFresh s false = s ∧
     decideFresh { s with held := true } true = { s with held := true } ∧
-    decideFresh { s with outstanding := true } true = { s with outstanding := true } := by
+    decideFresh { s with outstanding := true } true = { s with outstanding := true } ∧
+    decideFresh { s with oversizedPrefix := true } true = { s with oversizedPrefix := true } := by
   simp [decideFresh]
 
 theorem child_idle_busy_and_cooldown_controls :
@@ -1430,7 +1433,8 @@ theorem durable_handoff_gate (result marker : Bool) :
 theorem runtime_fresh_dispatch_is_correct :
     (∀ s, decideFresh s false = s ∧
       decideFresh { s with held := true } true = { s with held := true } ∧
-      decideFresh { s with outstanding := true } true = { s with outstanding := true }) ∧
+      decideFresh { s with outstanding := true } true = { s with outstanding := true } ∧
+      decideFresh { s with oversizedPrefix := true } true = { s with oversizedPrefix := true }) ∧
     ((decideFresh { all := 300, busy := false } true).submissions = 1 ∧
       (decideFresh { all := 300, busy := true } true).submissions = 1 ∧
       (decideFresh { all := 300, held := true } true).submissions = 0 ∧
@@ -1690,17 +1694,25 @@ theorem process_is_correct :
 #print axioms aborted_outcome_precedence
 #print axioms aborted_staged_valid_result_is_cancelled
 
--- Each replacement consumes a whole attempt but inherits the operation's remaining evidence.
-def mayReplaceReflection (current failed : Bool) (attempt : Nat) : Bool :=
-  current && failed && decide (attempt < 3)
+-- The runtime classifies fork size limits by structured Node code, not message text.
+inductive ReflectionAttemptOutcome where
+  | accepted | cancelled | forkNodeSizeCode | forkCauseNodeSizeCode | otherFailure
+  deriving DecidableEq
+
+-- A replacement uses the next whole attempt and inherits the remaining evidence budget.
+def mayReplaceReflection (current : Bool) (outcome : ReflectionAttemptOutcome) (attempt : Nat) : Bool :=
+  current && outcome == .otherFailure && decide (attempt < 3)
 
 def remainingReflectionEvidence (spent : Nat) : Nat := 10 - spent
 
-theorem wholeReflectionRetryIsCorrect (attempt : Nat) :
-    mayReplaceReflection false true attempt = false ∧
-    mayReplaceReflection true false attempt = false ∧
-    mayReplaceReflection true true 3 = false ∧
-    mayReplaceReflection true true 2 = true ∧
+-- Only other failures of a current reflection permit replacement before attempt three.
+theorem wholeReflectionRetryIsCorrect (attempt : Nat) (outcome : ReflectionAttemptOutcome) :
+    mayReplaceReflection false outcome attempt = false ∧
+    mayReplaceReflection true .accepted attempt = false ∧
+    mayReplaceReflection true .cancelled attempt = false ∧
+    mayReplaceReflection true .forkNodeSizeCode attempt = false ∧
+    mayReplaceReflection true .forkCauseNodeSizeCode attempt = false ∧
+    (mayReplaceReflection true .otherFailure attempt = true ↔ attempt < 3) ∧
     remainingReflectionEvidence 8 = 2 := by
   simp [mayReplaceReflection, remainingReflectionEvidence]
 
@@ -1712,6 +1724,6 @@ end PiReflectWatchdogLifecycle
 
 -- Executable summary exposes the modeled result without external effects.
 def main : IO Unit := do
-  IO.println "whole reflection: up to three children share ten evidence calls; only the winning child may publish"
+  IO.println "whole reflection: up to three attempts share ten evidence calls; a Node size-limit code on a fork error or its cause stops replacement, never message text alone; a remembered oversized prefix blocks automatic dispatch without resetting reminders; only the winning child may publish"
   IO.println "automatic cooldown: the Nth eligible loop stays inside; loop N+1 or the deadline at 1.5 times the task limit releases it"
   IO.println "reflect model: confirmed-main result gate; constrained declaration without parameter prose; invalid results expose no calls; at most three result attempts, provider failures consume none and cancel only at terminal settlement, lookup-only replies continue; completion flag is idempotent; coordinator repair never notifies, child snapshots never change root loops, full/reminder scopes fence delayed completion while retaining busy contributors, unchanged-count finalized completion delivers once; abort cancels the old cycle (inquiry, pending asks, staged results) and holds dispatch until explicit user input or fresh /reflect; branch-accounting foundation requires recorded/legacy/domain-baseline policy; source-qualified markers reset main windows while role-only wakes and child-local resets preserve contributions; inherited fork history excluded and missing baselines rejected; official inquiry clocks; no counting pause or automatic latches; only a real ordinary main start or a fresh child completion decides (main completion accounts only; a final answer without a next start launches nothing); held/repair/outstanding controls cannot dispatch; durable result+marker gates new continuation; coalesced manual waiting slot; finalization preserves counters (automatic acceptance/cooldown consumption resets reminder budgets); lifecycle loop/shutdown laws and cooldown/replay examples; no runtime refinement or eventual-progress proof"

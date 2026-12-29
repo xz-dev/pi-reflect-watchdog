@@ -17,6 +17,18 @@ Each logical reflection SHALL hold one slot and may use up to three sequential w
 - **WHEN** no qualified source supports a full effective fork during any allowed attempt
 - **THEN** no format attempt, fallback, main message or parent request occurs
 
+#### Scenario: Fork exceeds a Node size limit
+- **WHEN** `runtime.fork` fails with a Node size-limit error code on the error itself or in its `cause` chain
+- **THEN** no replacement starts, even if attempts remain
+- **AND** this includes the size code assigned by native session I/O to V8’s uncoded `RangeError: Invalid string length`, never ordinary message text alone
+- **AND** if the reflection remains current and uncancelled, the attachment SHALL remember the session and fork anchor and issue one warning for the original failure with that attempt's verified absolute private JSONL path or the reason it is unavailable.
+
+#### Scenario: Automatic trigger on a known oversized prefix
+- **WHEN** the attachment remembers a size-limited fork's session and anchor and the active branch in that session contains the anchor
+- **THEN** automatic triggers SHALL neither dispatch reflection nor reset the reminder window
+- **AND** the guard SHALL NOT block manual `/reflect` or automatic triggers on unrelated branches
+- **AND** a failure on another branch SHALL NOT lift the guard. A successful reflection decision SHALL clear the remembered anchors on its branch.
+
 #### Scenario: Winning replacement recovers the same operation
 - **WHEN** an initial whole attempt fails, a replacement succeeds, and the original reflection is still current
 - **THEN** the winning child supplies its own session and whole-attempt provenance under the same reflection identity
@@ -30,7 +42,7 @@ Each logical reflection SHALL hold one slot and may use up to three sequential w
 
 - **WHEN** the conditions already stated for this requirement hold
 - **THEN** No alternate model or fresh/pruned conversation SHALL replace an unavailable fork.
-- **AND** Runtime setup errors, typed execution failures, exhausted result correction and unexpected inquiry throws SHALL be eligible before publication, without classification by error text.
+- **AND** Other runtime setup errors, typed execution failures, exhausted result correction and unexpected inquiry throws SHALL be eligible before publication, without classification by error text.
 - **AND** Accepted decisions, abort, staleness and cancellation SHALL stop replacement.
 - **AND** Reflect SHALL require Pi>=1.3.0 without upgrading global Pi.
 
