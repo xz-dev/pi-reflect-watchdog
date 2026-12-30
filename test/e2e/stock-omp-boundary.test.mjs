@@ -314,8 +314,20 @@ test("packed OMP manual reflection durably publishes one guarded SDK result and 
 			.sort(),
 		["continuation", "main-request"],
 	);
-	const [baseline, child, wake] = fixture.provider.requests;
-	assert.equal(fixture.provider.requests.length, 3);
+	// OMP 19.9 probes the alternate model's thinking levels on selection.
+	const requests = fixture.provider.requests.filter(
+		({ body }) =>
+			!(
+				body.model === "non-default-reflector" &&
+				body.tools === undefined &&
+				body.messages.length === 1 &&
+				body.messages[0].role === "user" &&
+				body.messages[0].content ===
+					"What is 17 times 23? Answer with only the number.\n"
+			),
+	);
+	const [baseline, child, wake] = requests;
+	assert.equal(requests.length, 3);
 	assert.match(requestText(child), /OMP-fixture-anchor/);
 	assert.match(requestText(child), /OMP-fixture-supplement/);
 	assert.equal(baseline.body.model, "watchdog-fixture");
@@ -1334,6 +1346,7 @@ test("OMP uses the named profile and trusted .omp settings, not .pi", {
 			JSON.stringify(config),
 		);
 	}
+	await installOmpArtifact(fixture);
 	const rpc = startRpc(
 		fixture,
 		[
@@ -1341,7 +1354,15 @@ test("OMP uses the named profile and trusted .omp settings, not .pi", {
 			"fixture",
 			"--no-extensions",
 			"-e",
-			path.join(ROOT, "src", "omp-extension.ts"),
+			path.join(
+				fixture.env.HOME,
+				".omp",
+				"plugins",
+				"node_modules",
+				manifest.name,
+				"src",
+				"omp-extension.ts",
+			),
 		],
 		true,
 	);
