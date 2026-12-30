@@ -36,8 +36,7 @@ const ACTIVE_TICK_MS = 1_000;
 const IDLE_RESET_GAP_MS = 60_000;
 
 export type ReflectDomainFatalCode =
-	| ProcessDomainOpenErrorCode
-	| "DOMAIN_UNRECOVERABLE";
+	ProcessDomainOpenErrorCode | "DOMAIN_UNRECOVERABLE";
 
 export class ReflectDomainFatalError extends Error {
 	readonly isReflectDomainFatalError = true as const;

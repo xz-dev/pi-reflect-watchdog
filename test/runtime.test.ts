@@ -4284,7 +4284,7 @@ for (const [label, provider, modelId, api, adapter] of [
 	[
 		"Anthropic",
 		anthropicProvider,
-		"claude-sonnet-4-5",
+		"claude-sonnet-4-6",
 		"anthropic-messages",
 		streamAnthropic,
 	],

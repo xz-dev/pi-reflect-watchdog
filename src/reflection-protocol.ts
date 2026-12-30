@@ -4,10 +4,7 @@ import {
 } from "pi-extension-utils/private-inquiry-feedback";
 import { formatDuration } from "./duration.js";
 export type ReflectionTriggerReason =
-	| "ROOT_LOOP_LIMIT"
-	| "ALL_LOOP_LIMIT"
-	| "TASK_TIME_LIMIT"
-	| "USER_REQUEST";
+	"ROOT_LOOP_LIMIT" | "ALL_LOOP_LIMIT" | "TASK_TIME_LIMIT" | "USER_REQUEST";
 export const MAX_REFLECTION_TEXT_CHARACTERS = 16_384;
 /** Executed read/ls/grep/find helper calls shared across one inquiry. */
 export const MAX_REFLECTION_TOOL_CALLS = 10;
