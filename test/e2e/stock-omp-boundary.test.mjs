@@ -153,28 +153,19 @@ async function installOmpArtifact(fixture) {
 	const plugins = path.join(fixture.env.HOME, ".omp", "plugins");
 	await mkdir(plugins);
 	await writeFile(path.join(plugins, "package.json"), '{"private":true}\n');
-	// Keep the OMP process isolated; only the installer needs Git transport
-	// (including a test runner's command-scoped config for unpublished pins).
-	const gitEnv = Object.fromEntries(
-		Object.entries(process.env).filter(
-			([key]) =>
-				key === "SSH_AUTH_SOCK" ||
-				key === "GIT_ALLOW_PROTOCOL" ||
-				key === "GIT_CONFIG_COUNT" ||
-				/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key),
-		),
-	);
 	const installed = await runBoundedProcess(
 		"npm",
 		[
 			"install",
+			// The isolated OMP root must list only the plugin, not its private runtime.
+			"--allow-remote=all",
 			"--omit=dev",
 			"--ignore-scripts",
 			"--no-audit",
 			"--no-fund",
 			path.resolve(artifact),
 		],
-		{ cwd: plugins, env: { ...fixture.env, ...gitEnv }, timeoutMs: 120_000 },
+		{ cwd: plugins, env: fixture.env, timeoutMs: 120_000 },
 	);
 	assert.equal(installed.status, 0, installed.stderr);
 	await assert.rejects(

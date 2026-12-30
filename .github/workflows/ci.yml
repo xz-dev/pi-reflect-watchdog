@@ -41,7 +41,7 @@ jobs:
       - name: Verify npm Git-clone production install policy
         run: |
           set -o pipefail
-          # Tracked .npmrc (allow-git=root, legacy-peer-deps) plus exact-commit
+          # Tracked .npmrc (allow-remote=root, legacy-peer-deps) plus exact-commit
           # allowScripts must run the reviewed utils runtime preparation.
           install_root="$(mktemp -d)"
           git clone --local . "$install_root/pi-reflect-watchdog"

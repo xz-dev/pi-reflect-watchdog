@@ -121,8 +121,8 @@ export async function installPackedArtifact({ base, agentDir }) {
 			"PI_WATCHDOG_E2E_TARBALL is required; run E2E through scripts/e2e/run-tests.mjs",
 		);
 	// Production topology: the packed tarball plus the source manifest's own
-	// reviewed Git pins as root dependencies, under the tracked .npmrc
-	// (allow-git=root, legacy-peer-deps) and exact-commit allowScripts.
+	// reviewed HTTPS archives as root dependencies, under the tracked .npmrc
+	// (allow-remote=root, legacy-peer-deps) and exact-commit allowScripts.
 	const installRoot = path.join(base, "installed-artifact");
 	await mkdir(installRoot, { recursive: true });
 	const source = JSON.parse(
@@ -134,8 +134,8 @@ export async function installPackedArtifact({ base, agentDir }) {
 	};
 	// Task-scoped candidate override for the shared utils pin: set only by
 	// local pre-publication verification, never a tracked dependency change.
-	// The packed plugin's own nested git want cannot satisfy a root file
-	// dependency (allow-git=root rejects the fetch), so the candidate is
+	// The packed plugin's nested archive cannot satisfy a root file
+	// dependency, so the candidate is
 	// also injected through npm `overrides` scoped to the plugin.
 	const candidate = process.env.PI_WATCHDOG_E2E_PIU_TARBALL;
 	if (candidate !== undefined)
