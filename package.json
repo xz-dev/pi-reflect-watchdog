@@ -71,8 +71,8 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "pi-extension-utils": "git+https://github.com/xz-dev/pi-extension-utils.git#51587535e7eec51c9232a0143a21757f48d50af4",
-    "private-inquiry-subagents-runtime": "git+https://github.com/nicobailon/pi-subagents.git#ada4dc147625ea31552940842c69357b9e1c5483"
+    "pi-extension-utils": "https://github.com/xz-dev/pi-extension-utils/archive/51587535e7eec51c9232a0143a21757f48d50af4.tar.gz",
+    "private-inquiry-subagents-runtime": "https://github.com/nicobailon/pi-subagents/archive/ada4dc147625ea31552940842c69357b9e1c5483.tar.gz"
   },
   "overrides": {
     "undici": "8.14.0"
@@ -81,6 +81,6 @@
     "pi-extension-utils"
   ],
   "allowScripts": {
-    "github:xz-dev/pi-extension-utils#51587535e7eec51c9232a0143a21757f48d50af4": true
+    "https://github.com/xz-dev/pi-extension-utils/archive/51587535e7eec51c9232a0143a21757f48d50af4.tar.gz": true
   }
 }
